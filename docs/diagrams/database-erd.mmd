@@ -1,0 +1,56 @@
+erDiagram
+    USERS ||--o| CUSTOMERS : has
+    CUSTOMERS ||--o{ QUOTATIONS : receives
+    USERS ||--o{ QUOTATIONS : creates
+    USERS ||--o{ QUOTATIONS : approves
+    QUOTATIONS ||--o| INVOICES : generates
+    CUSTOMERS ||--o{ INVOICES : receives
+    INVOICES ||--o{ PAYMENTS : has
+    USERS ||--o{ PAYMENTS : records
+
+    USERS {
+        ObjectId _id PK
+        string name
+        string email
+        string password
+        string role
+    }
+
+    CUSTOMERS {
+        ObjectId _id PK
+        ObjectId userId FK
+        string name
+        string email
+        string phone
+        string address
+    }
+
+    QUOTATIONS {
+        ObjectId _id PK
+        string quotationNumber
+        ObjectId customerId FK
+        ObjectId createdBy FK
+        ObjectId approvedBy FK
+        decimal total
+        string status
+    }
+
+    INVOICES {
+        ObjectId _id PK
+        string invoiceNumber
+        ObjectId quotationId FK
+        ObjectId customerId FK
+        decimal total
+        decimal paidAmount
+        decimal balance
+        string status
+    }
+
+    PAYMENTS {
+        ObjectId _id PK
+        ObjectId invoiceId FK
+        decimal amount
+        string paymentMethod
+        date paymentDate
+        ObjectId recordedBy FK
+    }
