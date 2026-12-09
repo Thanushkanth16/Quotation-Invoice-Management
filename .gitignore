@@ -5,3 +5,11 @@ node_modules/
 dist/
 .DS_Store
 coverage/
+
+# Postman local workspace files
+.postman/
+postman/
+
+# Allow project Postman collection
+!docs/postman/
+!docs/postman/**
