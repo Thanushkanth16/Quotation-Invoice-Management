@@ -8,7 +8,7 @@ const Customer = require('../models/Customer')
 const toCents = (value) => {
   const number = Number(value)
 
-  if (!Number.isFinite(number) || number < 0) {
+  if (!Number.isFinite(number) || number < 0 || !Number.isSafeInteger(Math.round(number * 100))) {
     throw new Error('Invalid financial amount')
   }
 
@@ -17,7 +17,7 @@ const toCents = (value) => {
 
 const fromCents = (value) => (value / 100).toFixed(2)
 
-// Calculate quotation totals on the server
+// Calculate quotation totals
 const calculateTotals = (items, discountRate = 0, taxRate = 0) => {
   if (!Array.isArray(items) || items.length === 0) {
     throw new Error('At least one item is required')
@@ -40,7 +40,8 @@ const calculateTotals = (items, discountRate = 0, taxRate = 0) => {
     const quantity = Number(item.quantity)
 
     if (
-      !item.description ||
+      typeof item.description !== 'string' ||
+      !item.description.trim() ||
       !Number.isInteger(quantity) ||
       quantity < 1
     ) {
@@ -49,6 +50,13 @@ const calculateTotals = (items, discountRate = 0, taxRate = 0) => {
 
     const unitPriceCents = toCents(item.unitPrice)
     const amountCents = unitPriceCents * quantity
+
+    if (
+      !Number.isSafeInteger(amountCents) ||
+      !Number.isSafeInteger(subtotalCents + amountCents)
+    ) {
+      throw new Error('Quotation amount exceeds the supported limit')
+    }
 
     subtotalCents += amountCents
 
@@ -77,11 +85,9 @@ const calculateTotals = (items, discountRate = 0, taxRate = 0) => {
 }
 
 // Get quotations
-// Admin, Manager and Staff can view all quotations.
-// Customer can view only their own quotations.
 const getQuotations = async (req, res) => {
   try {
-    let filter = {}
+    const filter = {}
 
     if (req.user.role === 'customer') {
       const customer = await Customer.findOne({
@@ -105,7 +111,7 @@ const getQuotations = async (req, res) => {
       .populate('approvedBy', 'name email role')
       .sort({ createdAt: -1 })
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       count: quotations.length,
       quotations
@@ -113,7 +119,7 @@ const getQuotations = async (req, res) => {
   } catch (error) {
     console.error('Get quotations error:', error)
 
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
       message: 'Failed to retrieve quotations'
     })
@@ -142,14 +148,32 @@ const getQuotationById = async (req, res) => {
       })
     }
 
-    res.status(200).json({
+    if (req.user.role === 'customer') {
+      const customer = await Customer.findOne({
+        userId: req.user.id
+      })
+
+      if (
+        !customer ||
+        quotation.customerId._id.toString() !== customer._id.toString()
+      ) {
+        return res.status(403).json({
+          success: false,
+          message: 'You are not authorized to access this quotation'
+        })
+      }
+    }
+
+    return res.status(200).json({
       success: true,
       quotation
     })
   } catch (error) {
-    res.status(500).json({
+    console.error('Get quotation by ID error:', error)
+
+    return res.status(500).json({
       success: false,
-      message: error.message
+      message: 'Failed to retrieve quotation'
     })
   }
 }
@@ -157,7 +181,12 @@ const getQuotationById = async (req, res) => {
 // Create quotation
 const createQuotation = async (req, res) => {
   try {
-    const { customerId, items, discountRate = 0, taxRate = 0 } = req.body
+    const {
+      customerId,
+      items,
+      discountRate = 0,
+      taxRate = 0
+    } = req.body
 
     if (!mongoose.isValidObjectId(customerId)) {
       return res.status(400).json({
@@ -186,13 +215,15 @@ const createQuotation = async (req, res) => {
       managerApproval: 'pending'
     })
 
-    res.status(201).json({
+    return res.status(201).json({
       success: true,
       message: 'Quotation created successfully',
       quotation
     })
   } catch (error) {
-    res.status(400).json({
+    console.error('Create quotation error:', error)
+
+    return res.status(400).json({
       success: false,
       message: error.message
     })
@@ -238,7 +269,12 @@ const updateQuotation = async (req, res) => {
       })
     }
 
-    const { customerId, items, discountRate = 0, taxRate = 0 } = req.body
+    const {
+      customerId,
+      items,
+      discountRate = 0,
+      taxRate = 0
+    } = req.body
 
     if (customerId !== undefined) {
       if (!mongoose.isValidObjectId(customerId)) {
@@ -266,15 +302,301 @@ const updateQuotation = async (req, res) => {
 
     await quotation.save()
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       message: 'Quotation updated successfully',
       quotation
     })
   } catch (error) {
-    res.status(400).json({
+    console.error('Update quotation error:', error)
+
+    return res.status(400).json({
       success: false,
       message: error.message
+    })
+  }
+}
+
+// Send quotation to customer
+const sendQuotation = async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid quotation ID'
+      })
+    }
+
+    const quotation = await Quotation.findById(req.params.id)
+
+    if (!quotation) {
+      return res.status(404).json({
+        success: false,
+        message: 'Quotation not found'
+      })
+    }
+
+    if (quotation.status !== 'draft') {
+      return res.status(400).json({
+        success: false,
+        message: 'Only draft quotations can be sent'
+      })
+    }
+
+    quotation.status = 'sent'
+    quotation.managerApproval = 'pending'
+
+    await quotation.save()
+
+    return res.status(200).json({
+      success: true,
+      message: 'Quotation sent successfully',
+      quotation
+    })
+  } catch (error) {
+    console.error('Send quotation error:', error)
+
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to send quotation'
+    })
+  }
+}
+
+// Manager approves quotation
+const approveQuotation = async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid quotation ID'
+      })
+    }
+
+    const quotation = await Quotation.findById(req.params.id)
+
+    if (!quotation) {
+      return res.status(404).json({
+        success: false,
+        message: 'Quotation not found'
+      })
+    }
+
+    if (quotation.status !== 'sent') {
+      return res.status(400).json({
+        success: false,
+        message: 'Only sent quotations can be approved'
+      })
+    }
+
+    if (quotation.managerApproval !== 'pending') {
+      return res.status(400).json({
+        success: false,
+        message: 'Quotation has already been reviewed'
+      })
+    }
+
+    quotation.managerApproval = 'approved'
+    quotation.approvedBy = req.user.id
+
+    await quotation.save()
+
+    return res.status(200).json({
+      success: true,
+      message: 'Quotation approved successfully',
+      quotation
+    })
+  } catch (error) {
+    console.error('Approve quotation error:', error)
+
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to approve quotation'
+    })
+  }
+}
+
+// Manager rejects quotation approval
+const rejectQuotationApproval = async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid quotation ID'
+      })
+    }
+
+    const quotation = await Quotation.findById(req.params.id)
+
+    if (!quotation) {
+      return res.status(404).json({
+        success: false,
+        message: 'Quotation not found'
+      })
+    }
+
+    if (quotation.status !== 'sent') {
+      return res.status(400).json({
+        success: false,
+        message: 'Only sent quotations can be rejected'
+      })
+    }
+
+    if (quotation.managerApproval !== 'pending') {
+      return res.status(400).json({
+        success: false,
+        message: 'Quotation has already been reviewed'
+      })
+    }
+
+    quotation.managerApproval = 'rejected'
+    quotation.approvedBy = req.user.id
+
+    await quotation.save()
+
+    return res.status(200).json({
+      success: true,
+      message: 'Quotation approval rejected',
+      quotation
+    })
+  } catch (error) {
+    console.error('Reject quotation approval error:', error)
+
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to reject quotation approval'
+    })
+  }
+}
+
+// Customer accepts quotation
+const acceptQuotation = async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid quotation ID'
+      })
+    }
+
+    const customer = await Customer.findOne({
+      userId: req.user.id
+    })
+
+    if (!customer) {
+      return res.status(404).json({
+        success: false,
+        message: 'Customer profile not found'
+      })
+    }
+
+    const quotation = await Quotation.findById(req.params.id)
+
+    if (!quotation) {
+      return res.status(404).json({
+        success: false,
+        message: 'Quotation not found'
+      })
+    }
+
+    if (quotation.customerId.toString() !== customer._id.toString()) {
+      return res.status(403).json({
+        success: false,
+        message: 'You are not authorized to accept this quotation'
+      })
+    }
+
+    if (
+      quotation.status !== 'sent' ||
+      quotation.managerApproval !== 'approved'
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'Only manager-approved sent quotations can be accepted'
+      })
+    }
+
+    quotation.status = 'accepted'
+
+    await quotation.save()
+
+    return res.status(200).json({
+      success: true,
+      message: 'Quotation accepted successfully',
+      quotation
+    })
+  } catch (error) {
+    console.error('Accept quotation error:', error)
+
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to accept quotation'
+    })
+  }
+}
+
+// Customer rejects quotation
+const rejectQuotation = async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid quotation ID'
+      })
+    }
+
+    const customer = await Customer.findOne({
+      userId: req.user.id
+    })
+
+    if (!customer) {
+      return res.status(404).json({
+        success: false,
+        message: 'Customer profile not found'
+      })
+    }
+
+    const quotation = await Quotation.findById(req.params.id)
+
+    if (!quotation) {
+      return res.status(404).json({
+        success: false,
+        message: 'Quotation not found'
+      })
+    }
+
+    if (quotation.customerId.toString() !== customer._id.toString()) {
+      return res.status(403).json({
+        success: false,
+        message: 'You are not authorized to reject this quotation'
+      })
+    }
+
+    if (
+      quotation.status !== 'sent' ||
+      quotation.managerApproval !== 'approved'
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'Only manager-approved sent quotations can be rejected'
+      })
+    }
+
+    quotation.status = 'rejected'
+
+    await quotation.save()
+
+    return res.status(200).json({
+      success: true,
+      message: 'Quotation rejected successfully',
+      quotation
+    })
+  } catch (error) {
+    console.error('Reject quotation error:', error)
+
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to reject quotation'
     })
   }
 }
@@ -298,7 +620,10 @@ const deleteQuotation = async (req, res) => {
       })
     }
 
-    if (quotation.status !== 'draft') {
+    if (
+      quotation.status !== 'draft' ||
+      quotation.managerApproval !== 'pending'
+    ) {
       return res.status(400).json({
         success: false,
         message: 'Only draft quotations can be deleted'
@@ -317,14 +642,16 @@ const deleteQuotation = async (req, res) => {
 
     await quotation.deleteOne()
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       message: 'Quotation deleted successfully'
     })
   } catch (error) {
-    res.status(500).json({
+    console.error('Delete quotation error:', error)
+
+    return res.status(500).json({
       success: false,
-      message: error.message
+      message: 'Failed to delete quotation'
     })
   }
 }
@@ -334,5 +661,10 @@ module.exports = {
   getQuotationById,
   createQuotation,
   updateQuotation,
-  deleteQuotation
+  deleteQuotation,
+  sendQuotation,
+  approveQuotation,
+  rejectQuotationApproval,
+  acceptQuotation,
+  rejectQuotation
 }

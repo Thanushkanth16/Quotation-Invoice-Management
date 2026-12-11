@@ -12,11 +12,30 @@ import MyInvoices from './pages/MyInvoices'
 import Payments from './pages/Payments'
 import Users from './pages/Users'
 
+// All logged-in users
 function ProtectedRoute({ children }) {
   const token = localStorage.getItem('token')
+
   return token ? children : <Navigate to="/login" replace />
 }
 
+// Admin, Manager and Staff only
+function StaffRoute({ children }) {
+  const token = localStorage.getItem('token')
+  const user = JSON.parse(localStorage.getItem('user') || '{}')
+
+  if (!token) {
+    return <Navigate to="/login" replace />
+  }
+
+  if (!['admin', 'manager', 'staff'].includes(user.role)) {
+    return <Navigate to="/" replace />
+  }
+
+  return children
+}
+
+// Admin only
 function AdminRoute({ children }) {
   const token = localStorage.getItem('token')
   const user = JSON.parse(localStorage.getItem('user') || '{}')
@@ -32,6 +51,7 @@ function AdminRoute({ children }) {
   return children
 }
 
+// Customer only
 function CustomerRoute({ children }) {
   const token = localStorage.getItem('token')
   const user = JSON.parse(localStorage.getItem('user') || '{}')
@@ -63,18 +83,18 @@ function App() {
         <Route
           path="/customers"
           element={
-            <ProtectedRoute>
+            <StaffRoute>
               <Customers />
-            </ProtectedRoute>
+            </StaffRoute>
           }
         />
 
         <Route
           path="/quotations"
           element={
-            <ProtectedRoute>
+            <StaffRoute>
               <Quotations />
-            </ProtectedRoute>
+            </StaffRoute>
           }
         />
 
@@ -90,9 +110,9 @@ function App() {
         <Route
           path="/invoices"
           element={
-            <ProtectedRoute>
+            <StaffRoute>
               <Invoices />
-            </ProtectedRoute>
+            </StaffRoute>
           }
         />
 
@@ -108,9 +128,9 @@ function App() {
         <Route
           path="/payments"
           element={
-            <ProtectedRoute>
+            <StaffRoute>
               <Payments />
-            </ProtectedRoute>
+            </StaffRoute>
           }
         />
 

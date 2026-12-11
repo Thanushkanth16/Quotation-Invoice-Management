@@ -9,13 +9,13 @@ const {
   createInvoice,
   updateInvoice,
   issueInvoice,
+  cancelInvoice,
   deleteInvoice
 } = require('../controllers/invoiceController')
 
 const { protect, authorize } = require('../middleware/authMiddleware')
 
 // Get all invoices
-// Customers can only view their own invoices (filtered in controller)
 router.get(
   '/',
   protect,
@@ -37,6 +37,14 @@ router.patch(
   protect,
   authorize('admin', 'manager'),
   issueInvoice
+)
+
+// Cancel invoice
+router.patch(
+  '/:id/cancel',
+  protect,
+  authorize('admin', 'manager'),
+  cancelInvoice
 )
 
 // Get invoice by ID

@@ -13,13 +13,13 @@ const getPayments = async (req, res) => {
       .populate('recordedBy', 'name email role')
       .sort({ createdAt: -1 })
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       count: payments.length,
       payments
     })
   } catch (error) {
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
       message: error.message
     })
@@ -48,12 +48,12 @@ const getPaymentById = async (req, res) => {
       })
     }
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       payment
     })
   } catch (error) {
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
       message: error.message
     })
@@ -65,6 +65,7 @@ const createPayment = async (req, res) => {
   try {
     const {
       invoiceId,
+      customerId,
       amount,
       paymentMethod,
       transactionReference,
@@ -72,6 +73,7 @@ const createPayment = async (req, res) => {
       notes
     } = req.body
 
+    // Validate invoice ID
     if (!mongoose.Types.ObjectId.isValid(invoiceId)) {
       return res.status(400).json({
         success: false,
@@ -79,6 +81,15 @@ const createPayment = async (req, res) => {
       })
     }
 
+    // Validate customer ID
+    if (!mongoose.Types.ObjectId.isValid(customerId)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Valid customer ID is required'
+      })
+    }
+
+    // Validate payment amount
     const paymentAmount = Number(amount)
 
     if (!Number.isFinite(paymentAmount) || paymentAmount <= 0) {
@@ -88,6 +99,7 @@ const createPayment = async (req, res) => {
       })
     }
 
+    // Validate payment method
     const allowedMethods = ['cash', 'bank_transfer', 'card']
 
     if (!allowedMethods.includes(paymentMethod)) {
@@ -97,6 +109,7 @@ const createPayment = async (req, res) => {
       })
     }
 
+    // Find invoice
     const invoice = await Invoice.findById(invoiceId)
 
     if (!invoice) {
@@ -106,6 +119,15 @@ const createPayment = async (req, res) => {
       })
     }
 
+    // Verify customer belongs to this invoice
+    if (String(invoice.customerId) !== String(customerId)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Customer does not match invoice customer'
+      })
+    }
+
+    // Check invoice status
     if (invoice.status === 'draft' || invoice.status === 'cancelled') {
       return res.status(400).json({
         success: false,
@@ -113,13 +135,16 @@ const createPayment = async (req, res) => {
       })
     }
 
-    const toCents = value => Math.round(Number(value.toString()) * 100)
+    // Calculate amounts safely using cents
+    const toCents = value =>
+      Math.round(Number(value.toString()) * 100)
 
     const totalCents = toCents(invoice.total)
     const paidCents = toCents(invoice.paidAmount)
     const balanceCents = totalCents - paidCents
     const paymentCents = Math.round(paymentAmount * 100)
 
+    // Check invoice balance
     if (paymentCents > balanceCents) {
       return res.status(400).json({
         success: false,
@@ -127,15 +152,27 @@ const createPayment = async (req, res) => {
       })
     }
 
-    const date = paymentDate ? new Date(paymentDate) : new Date()
+    // Validate payment date
+    const date = paymentDate
+      ? new Date(paymentDate)
+      : new Date()
 
-    if (Number.isNaN(date.getTime()) || date > new Date()) {
+    if (Number.isNaN(date.getTime())) {
       return res.status(400).json({
         success: false,
         message: 'Invalid payment date'
       })
     }
 
+    // Reject future payment dates
+    if (date.getTime() > Date.now()) {
+      return res.status(400).json({
+        success: false,
+        message: 'Payment date cannot be in the future'
+      })
+    }
+
+    // Calculate updated payment amounts
     const newPaidCents = paidCents + paymentCents
     const newBalanceCents = totalCents - newPaidCents
 
@@ -156,14 +193,14 @@ const createPayment = async (req, res) => {
       status: 'completed'
     })
 
-    // Update invoice balance
+    // Update invoice
     invoice.paidAmount = (newPaidCents / 100).toFixed(2)
     invoice.balance = (newBalanceCents / 100).toFixed(2)
     invoice.status = newStatus
 
     await invoice.save()
 
-    res.status(201).json({
+    return res.status(201).json({
       success: true,
       message: 'Payment recorded successfully',
       payment,
@@ -176,7 +213,7 @@ const createPayment = async (req, res) => {
       }
     })
   } catch (error) {
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
       message: error.message
     })

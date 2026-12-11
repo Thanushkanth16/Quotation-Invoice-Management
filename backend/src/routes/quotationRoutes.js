@@ -7,12 +7,17 @@ const {
   getQuotationById,
   createQuotation,
   updateQuotation,
-  deleteQuotation
+  deleteQuotation,
+  sendQuotation,
+  approveQuotation,
+  rejectQuotationApproval,
+  acceptQuotation,
+  rejectQuotation
 } = require('../controllers/quotationController')
 
 const { protect, authorize } = require('../middleware/authMiddleware')
 
-// View quotations - Admin, Manager, Staff and Customer
+// View quotations
 router.get(
   '/',
   protect,
@@ -20,15 +25,55 @@ router.get(
   getQuotations
 )
 
-// Get quotation by ID - Admin, Manager and Staff only
+// Send quotation to customer
+router.patch(
+  '/:id/send',
+  protect,
+  authorize('admin', 'manager', 'staff'),
+  sendQuotation
+)
+
+// Manager approves quotation
+router.patch(
+  '/:id/approve',
+  protect,
+  authorize('admin', 'manager'),
+  approveQuotation
+)
+
+// Manager rejects quotation approval
+router.patch(
+  '/:id/reject-approval',
+  protect,
+  authorize('admin', 'manager'),
+  rejectQuotationApproval
+)
+
+// Customer accepts quotation
+router.patch(
+  '/:id/accept',
+  protect,
+  authorize('customer'),
+  acceptQuotation
+)
+
+// Customer rejects quotation
+router.patch(
+  '/:id/reject',
+  protect,
+  authorize('customer'),
+  rejectQuotation
+)
+
+// Get quotation by ID
 router.get(
   '/:id',
   protect,
-  authorize('admin', 'manager', 'staff'),
+  authorize('admin', 'manager', 'staff', 'customer'),
   getQuotationById
 )
 
-// Create quotation - Admin, Manager and Staff only
+// Create quotation
 router.post(
   '/',
   protect,
@@ -36,7 +81,7 @@ router.post(
   createQuotation
 )
 
-// Update quotation - Admin, Manager and Staff only
+// Update quotation
 router.put(
   '/:id',
   protect,
@@ -44,7 +89,7 @@ router.put(
   updateQuotation
 )
 
-// Delete quotation - Admin and Manager only
+// Delete quotation
 router.delete(
   '/:id',
   protect,

@@ -1,8 +1,11 @@
 
 const mongoose = require('mongoose')
+
 const Invoice = require('../models/Invoice')
 const Customer = require('../models/Customer')
+const Quotation = require('../models/Quotation')
 
+// Calculate invoice totals safely using cents
 const calculateTotals = (items, discountRate = 0, taxRate = 0) => {
   if (!Array.isArray(items) || items.length === 0) {
     throw new Error('At least one invoice item is required')
@@ -29,11 +32,14 @@ const calculateTotals = (items, discountRate = 0, taxRate = 0) => {
     const unitPrice = Number(item.unitPrice)
 
     if (
-      !item.description ||
+      typeof item.description !== 'string' ||
+      !item.description.trim() ||
       !Number.isInteger(quantity) ||
       quantity < 1 ||
       !Number.isFinite(unitPrice) ||
-      unitPrice < 0
+      unitPrice < 0 ||
+      !Number.isFinite(unitPrice * 100) ||
+      unitPrice * 100 > Number.MAX_SAFE_INTEGER
     ) {
       throw new Error('Invalid invoice item details')
     }
@@ -41,10 +47,17 @@ const calculateTotals = (items, discountRate = 0, taxRate = 0) => {
     const unitPriceCents = Math.round(unitPrice * 100)
     const amountCents = unitPriceCents * quantity
 
+    if (
+      !Number.isSafeInteger(amountCents) ||
+      !Number.isSafeInteger(subtotalCents + amountCents)
+    ) {
+      throw new Error('Invoice amount exceeds the supported limit')
+    }
+
     subtotalCents += amountCents
 
     return {
-      description: item.description,
+      description: item.description.trim(),
       quantity,
       unitPrice: (unitPriceCents / 100).toFixed(2),
       amount: (amountCents / 100).toFixed(2)
@@ -72,7 +85,6 @@ const getInvoices = async (req, res) => {
   try {
     let filter = {}
 
-    // Customers can only view their own invoices
     if (req.user.role === 'customer') {
       const customer = await Customer.findOne({
         userId: req.user.id
@@ -94,7 +106,7 @@ const getInvoices = async (req, res) => {
       .populate('createdBy', 'name email role')
       .sort({ createdAt: -1 })
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       count: invoices.length,
       invoices
@@ -102,7 +114,7 @@ const getInvoices = async (req, res) => {
   } catch (error) {
     console.error('Get invoices error:', error)
 
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
       message: 'Failed to retrieve invoices'
     })
@@ -130,14 +142,32 @@ const getInvoiceById = async (req, res) => {
       })
     }
 
-    res.status(200).json({
+    if (req.user.role === 'customer') {
+      const customer = await Customer.findOne({
+        userId: req.user.id
+      })
+
+      if (
+        !customer ||
+        invoice.customerId._id.toString() !== customer._id.toString()
+      ) {
+        return res.status(403).json({
+          success: false,
+          message: 'You are not authorized to view this invoice'
+        })
+      }
+    }
+
+    return res.status(200).json({
       success: true,
       invoice
     })
   } catch (error) {
-    res.status(500).json({
+    console.error('Get invoice by ID error:', error)
+
+    return res.status(500).json({
       success: false,
-      message: error.message
+      message: 'Failed to retrieve invoice'
     })
   }
 }
@@ -161,12 +191,60 @@ const createInvoice = async (req, res) => {
       })
     }
 
+    if (!mongoose.isValidObjectId(quotationId)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Valid quotation ID is required'
+      })
+    }
+
     const customer = await Customer.findById(customerId)
 
     if (!customer) {
       return res.status(404).json({
         success: false,
         message: 'Customer not found'
+      })
+    }
+
+    const quotation = await Quotation.findById(quotationId)
+
+    if (!quotation) {
+      return res.status(404).json({
+        success: false,
+        message: 'Quotation not found'
+      })
+    }
+
+    if (quotation.customerId.toString() !== customerId.toString()) {
+      return res.status(400).json({
+        success: false,
+        message: 'Quotation does not belong to this customer'
+      })
+    }
+
+    if (quotation.status !== 'accepted') {
+      return res.status(400).json({
+        success: false,
+        message: 'Only accepted quotations can be converted into invoices'
+      })
+    }
+
+    if (quotation.managerApproval !== 'approved') {
+      return res.status(400).json({
+        success: false,
+        message: 'Quotation must be approved by a manager before creating an invoice'
+      })
+    }
+
+    const existingInvoice = await Invoice.findOne({
+      quotationId
+    })
+
+    if (existingInvoice) {
+      return res.status(409).json({
+        success: false,
+        message: 'An invoice already exists for this quotation'
       })
     }
 
@@ -190,7 +268,7 @@ const createInvoice = async (req, res) => {
 
     const invoice = await Invoice.create({
       invoiceNumber: `INV-${Date.now()}`,
-      quotationId: quotationId || null,
+      quotationId,
       customerId,
       createdBy: req.user.id,
       ...totals,
@@ -200,13 +278,15 @@ const createInvoice = async (req, res) => {
       dueDate: parsedDueDate
     })
 
-    res.status(201).json({
+    return res.status(201).json({
       success: true,
       message: 'Invoice created successfully',
       invoice
     })
   } catch (error) {
-    res.status(400).json({
+    console.error('Create invoice error:', error)
+
+    return res.status(400).json({
       success: false,
       message: error.message
     })
@@ -276,13 +356,15 @@ const updateInvoice = async (req, res) => {
 
     await invoice.save()
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       message: 'Invoice updated successfully',
       invoice
     })
   } catch (error) {
-    res.status(400).json({
+    console.error('Update invoice error:', error)
+
+    return res.status(400).json({
       success: false,
       message: error.message
     })
@@ -319,13 +401,70 @@ const issueInvoice = async (req, res) => {
 
     await invoice.save()
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       message: 'Invoice issued successfully',
       invoice
     })
   } catch (error) {
-    res.status(500).json({
+    console.error('Issue invoice error:', error)
+
+    return res.status(500).json({
+      success: false,
+      message: error.message
+    })
+  }
+}
+
+// Cancel invoice
+const cancelInvoice = async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid invoice ID'
+      })
+    }
+
+    const invoice = await Invoice.findById(req.params.id)
+
+    if (!invoice) {
+      return res.status(404).json({
+        success: false,
+        message: 'Invoice not found'
+      })
+    }
+
+    if (
+      invoice.status !== 'draft' &&
+      invoice.status !== 'issued'
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'Only draft or issued invoices can be cancelled'
+      })
+    }
+
+    if (Number(invoice.paidAmount) > 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invoices with payments cannot be cancelled'
+      })
+    }
+
+    invoice.status = 'cancelled'
+
+    await invoice.save()
+
+    return res.status(200).json({
+      success: true,
+      message: 'Invoice cancelled successfully',
+      invoice
+    })
+  } catch (error) {
+    console.error('Cancel invoice error:', error)
+
+    return res.status(500).json({
       success: false,
       message: error.message
     })
@@ -360,12 +499,14 @@ const deleteInvoice = async (req, res) => {
 
     await invoice.deleteOne()
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       message: 'Invoice deleted successfully'
     })
   } catch (error) {
-    res.status(500).json({
+    console.error('Delete invoice error:', error)
+
+    return res.status(500).json({
       success: false,
       message: error.message
     })
@@ -378,5 +519,6 @@ module.exports = {
   createInvoice,
   updateInvoice,
   issueInvoice,
+  cancelInvoice,
   deleteInvoice
 }
