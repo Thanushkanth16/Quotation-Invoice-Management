@@ -1,0 +1,671 @@
+{
+  "info": {
+    "_postman_id": "099473d4-878e-4520-859f-93008a99c0ae",
+    "name": "Payment",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "_exporter_id": "60794072",
+    "_collection_link": "https://go.postman.co/collection/60794072-099473d4-878e-4520-859f-93008a99c0ae?source=collection_link"
+  },
+  "item": [
+    {
+      "name": "TC-PAY-001 – Create Valid Payment",
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{json_web_token_0yak}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "POST",
+        "header": [],
+        "body": {
+          "mode": "raw",
+          "raw": "\n{\n  \"invoiceId\": \"6b1bae3a726ac9708626ee5d\",\n  \"customerId\": \"6b19cee20137870baf879a5c\",\n  \"amount\": 1000,\n  \"paymentMethod\": \"cash\",\n  \"transactionReference\": \"TXN-PAY-001\",\n  \"notes\": \"Full payment for invoice\"\n}\n",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "http://localhost:5000/api/payments",
+          "protocol": "http",
+          "host": [
+            "localhost"
+          ],
+          "port": "5000",
+          "path": [
+            "api",
+            "payments"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "TC-PAY-002 – Get All Payments",
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{json_web_token_0yak}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "http://localhost:5000/api/payments",
+          "protocol": "http",
+          "host": [
+            "localhost"
+          ],
+          "port": "5000",
+          "path": [
+            "api",
+            "payments"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "TC-PAY-003 – Get Payment By ID",
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{json_web_token_0yak}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "http://localhost:5000/api/payments/6b1bb22a726ac9708626ee5e",
+          "protocol": "http",
+          "host": [
+            "localhost"
+          ],
+          "port": "5000",
+          "path": [
+            "api",
+            "payments",
+            "6b1bb22a726ac9708626ee5e"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "TC-PAY-004 – Get Non-Existing Payment",
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{json_web_token_0yak}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "http://localhost:5000/api/payments/6b1bae3a726ac9708626ee00",
+          "protocol": "http",
+          "host": [
+            "localhost"
+          ],
+          "port": "5000",
+          "path": [
+            "api",
+            "payments",
+            "6b1bae3a726ac9708626ee00"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "TC-PAY-005 – Get Invalid Payment ID",
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{json_web_token_0yak}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "http://localhost:5000/api/payments/invalid-id",
+          "protocol": "http",
+          "host": [
+            "localhost"
+          ],
+          "port": "5000",
+          "path": [
+            "api",
+            "payments",
+            "invalid-id"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "TC-PAY-006 – Create Payment with Invalid Amount",
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{json_web_token_0yak}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "POST",
+        "header": [],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"invoiceId\": \"6b1bae3a726ac9708626ee5d\",\n  \"customerId\": \"6b19cee20137870baf879a5c\",\n  \"amount\": -500,\n  \"paymentMethod\": \"cash\",\n  \"transactionReference\": \"TXN-PAY-INVALID\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "http://localhost:5000/api/payments",
+          "protocol": "http",
+          "host": [
+            "localhost"
+          ],
+          "port": "5000",
+          "path": [
+            "api",
+            "payments"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "TC-PAY-007 – Create Payment with Zero Amount",
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{json_web_token_0yak}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "POST",
+        "header": [],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"invoiceId\": \"6b1bae3a726ac9708626ee5d\",\n  \"customerId\": \"6b19cee20137870baf879a5c\",\n  \"amount\": 0,\n  \"paymentMethod\": \"cash\",\n  \"transactionReference\": \"TXN-PAY-ZERO\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "http://localhost:5000/api/payments",
+          "protocol": "http",
+          "host": [
+            "localhost"
+          ],
+          "port": "5000",
+          "path": [
+            "api",
+            "payments"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "TC-PAY-008 – Payment Exceeding Invoice Balance",
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{json_web_token_0yak}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "POST",
+        "header": [],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"invoiceId\": \"6b19f5cb29451f0300a4172f\",\n  \"customerId\": \"6b19cee20137870baf879a5c\",\n  \"amount\": 105000,\n  \"paymentMethod\": \"cash\",\n  \"transactionReference\": \"TXN-PAY-008\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "http://localhost:5000/api/payments",
+          "protocol": "http",
+          "host": [
+            "localhost"
+          ],
+          "port": "5000",
+          "path": [
+            "api",
+            "payments"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "TC-PAY-009 – Invalid Customer ID",
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{json_web_token_0yak}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "POST",
+        "header": [],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"invoiceId\": \"6b19f5cb29451f0300a4172f\",\n  \"customerId\": \"invalid-id\",\n  \"amount\": 1000,\n  \"paymentMethod\": \"cash\",\n  \"transactionReference\": \"TXN-PAY-009-RETEST\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "http://localhost:5000/api/payments",
+          "protocol": "http",
+          "host": [
+            "localhost"
+          ],
+          "port": "5000",
+          "path": [
+            "api",
+            "payments"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "TC-PAY-010 – Customer Does Not Match Invoice",
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{json_web_token_0yak}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "POST",
+        "header": [],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"invoiceId\": \"6b19f5cb29451f0300a4172f\",\n  \"customerId\": \"6b1ba41e2b24452a636a0287\",\n  \"amount\": 1000,\n  \"paymentMethod\": \"cash\",\n  \"transactionReference\": \"TXN-PAY-010\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "http://localhost:5000/api/payments",
+          "protocol": "http",
+          "host": [
+            "localhost"
+          ],
+          "port": "5000",
+          "path": [
+            "api",
+            "payments"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "TC-PAY-011 – Payment with Invalid Payment Method",
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{json_web_token_0yak}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "POST",
+        "header": [],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"invoiceId\": \"6b19f5cb29451f0300a4172f\",\n  \"customerId\": \"6b19cee20137870baf879a5c\",\n  \"amount\": 1000,\n  \"paymentMethod\": \"cheque\",\n  \"transactionReference\": \"TXN-PAY-011\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "http://localhost:5000/api/payments",
+          "protocol": "http",
+          "host": [
+            "localhost"
+          ],
+          "port": "5000",
+          "path": [
+            "api",
+            "payments"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "TC-PAY-012 – Payment with Invalid Payment Date",
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{json_web_token_0yak}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "POST",
+        "header": [],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"invoiceId\": \"6b19f5cb29451f0300a4172f\",\n  \"customerId\": \"6b19cee20137870baf879a5c\",\n  \"amount\": 1000,\n  \"paymentMethod\": \"cash\",\n  \"paymentDate\": \"2027-12-31\",\n  \"transactionReference\": \"TXN-PAY-013\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "http://localhost:5000/api/payments",
+          "protocol": "http",
+          "host": [
+            "localhost"
+          ],
+          "port": "5000",
+          "path": [
+            "api",
+            "payments"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "TC-PAY-014 – Payment for Draft Invoice",
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{json_web_token_0yak}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "POST",
+        "header": [],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"invoiceId\": \"6b1ba0fa6efa53e22cd7c20a\",\n  \"customerId\": \"6b19cee20137870baf879a5c\",\n  \"amount\": 1000,\n  \"paymentMethod\": \"cash\",\n  \"transactionReference\": \"TXN-PAY-014\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "http://localhost:5000/api/payments",
+          "protocol": "http",
+          "host": [
+            "localhost"
+          ],
+          "port": "5000",
+          "path": [
+            "api",
+            "payments"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "TC-PAY-015 – Send Quotation",
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{json_web_token_0yak}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "POST",
+        "header": [],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"customerId\": \"6b19cee20137870baf879a5c\",\n  \"quotationId\": \"6b1bab9f726ac9708626ee5c\",\n  \"items\": [\n    {\n      \"description\": \"Cancelled Invoice Payment Test\",\n      \"quantity\": 1,\n      \"unitPrice\": 2000\n    }\n  ],\n  \"discountRate\": 0,\n  \"taxRate\": 0,\n  \"dueDate\": \"2027-01-30\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "http://localhost:5000/api/invoices",
+          "protocol": "http",
+          "host": [
+            "localhost"
+          ],
+          "port": "5000",
+          "path": [
+            "api",
+            "invoices"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "TC-PAY-015 – Check Quotation Status",
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{json_web_token_0yak}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "http://localhost:5000/api/quotations/6b1b9c3a6efa53e22cd7c209",
+          "protocol": "http",
+          "host": [
+            "localhost"
+          ],
+          "port": "5000",
+          "path": [
+            "api",
+            "quotations",
+            "6b1b9c3a6efa53e22cd7c209"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "TC-PAY-015 – Create Invoice",
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{json_web_token_0yak}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "POST",
+        "header": [],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"customerId\": \"6b19cee20137870baf879a5c\",\n  \"quotationId\": \"6b1b9c3a6efa53e22cd7c209\",\n  \"items\": [\n    {\n      \"description\": \"Website Development\",\n      \"quantity\": 2,\n      \"unitPrice\": 10000\n    }\n  ],\n  \"discountRate\": 10,\n  \"taxRate\": 10,\n  \"dueDate\": \"2027-01-11\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "http://localhost:5000/api/invoices",
+          "protocol": "http",
+          "host": [
+            "localhost"
+          ],
+          "port": "5000",
+          "path": [
+            "api",
+            "invoices"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "TC-PAY-015 – Cancel Invoice",
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{json_web_token_0yak}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "PATCH",
+        "header": [],
+        "url": {
+          "raw": "http://localhost:5000/api/invoices/6b1ba0fa6efa53e22cd7c20a/cancel",
+          "protocol": "http",
+          "host": [
+            "localhost"
+          ],
+          "port": "5000",
+          "path": [
+            "api",
+            "invoices",
+            "6b1ba0fa6efa53e22cd7c20a",
+            "cancel"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "TC-PAY-015 – Payment for Cancelled Invoice",
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{json_web_token_0yak}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "POST",
+        "header": [],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"invoiceId\": \"6b1ba0fa6efa53e22cd7c20a\",\n  \"customerId\": \"6b19cee20137870baf879a5c\",\n  \"amount\": 1000,\n  \"paymentMethod\": \"cash\",\n  \"transactionReference\": \"TXN-PAY-015\",\n  \"paymentDate\": \"2026-12-11\",\n  \"notes\": \"Testing payment for cancelled invoice\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "http://localhost:5000/api/payments",
+          "protocol": "http",
+          "host": [
+            "localhost"
+          ],
+          "port": "5000",
+          "path": [
+            "api",
+            "payments"
+          ]
+        }
+      },
+      "response": []
+    }
+  ],
+  "variable": [
+    {
+      "key": "json_web_token_0yak",
+      "secret": true
+    }
+  ]
+}
