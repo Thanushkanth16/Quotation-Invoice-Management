@@ -321,6 +321,19 @@ npm run migrate:document-numbers -- --apply
 - **Manual Payment Verification:** Payments made through manual payment methods require staff verification before they are confirmed.
 
 
+## Demo Accounts
+
+The application supports the following user roles:
+
+- **Admin** – System administration and user management.
+- **Manager** – Quotation approval, invoice management and business reports.
+- **Staff** – Customer service requests, quotation preparation and payment verification.
+- **Customer** – Service requests, quotation approval and invoice payments.
+
+Demo account credentials are configured locally and are not published in this public repository.
+
+To create the Admin, Manager and Staff demo accounts, refer to the backend user creation script.
+
 
 
 ## Author
