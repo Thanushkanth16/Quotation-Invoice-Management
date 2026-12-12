@@ -1,8 +1,8 @@
-# Quotation and Invoice Management System
+# Quotation and Invoice Management System (QIMS)
 
 ## Project Overview
 
-The Quotation and Invoice Management System is a web-based business application designed to streamline service requests, quotation preparation, invoice generation, payment processing, and financial tracking.
+The Quotation and Invoice Management System (QIMS) is a web-based business application designed to streamline service requests, quotation preparation, invoice generation, payment processing, and financial tracking.
 
 The system provides role-based access for Admins, Managers, Staff, and Customers, helping service-based businesses manage their financial workflows efficiently.
 
@@ -15,7 +15,7 @@ The system provides role-based access for Admins, Managers, Staff, and Customers
 - Calculate subtotals, discounts, additional charges, taxes, and totals
 - Customer quotation acceptance and rejection
 - Manager quotation approval
-- Automatic invoice generation from approved quotations
+- Invoice generation from approved quotations
 - Invoice issue dates, due dates, and payment instructions
 - Partial and full payment management
 - Sample PayHere hosted checkout integration
@@ -77,7 +77,9 @@ quotation-invoice-management/
 │   ├── api/
 │   ├── database/
 │   ├── diagrams/
+│   ├── demo-videos/
 │   ├── postman/
+│   ├── screenshots/
 │   └── testing/
 ├── postman/
 ├── README.md
@@ -95,6 +97,12 @@ The system uses MongoDB with the following main collections:
 5. Payments and receipt files
 6. Notifications and audit logs
 7. Document number sequences
+
+For detailed database information, refer to:
+
+- `docs/database/database-design.md`
+- `docs/database/database-erd.md`
+- `docs/diagrams/database-erd.png`
 
 ## Installation and Setup
 
@@ -216,6 +224,13 @@ From the `backend/` directory:
 npm test
 ```
 
+Latest verification result:
+
+- Total tests: 23
+- Passed: 23
+- Failed: 0
+- Skipped: 0
+
 ### Frontend Production Build
 
 From the `frontend/` directory:
@@ -231,6 +246,8 @@ From the `frontend/` directory:
 ```bash
 npm run lint
 ```
+
+Latest frontend production build and ESLint checks completed successfully.
 
 ### API Testing
 
@@ -258,6 +275,8 @@ npm run migrate:document-numbers -- --apply
 
 ## Demonstration Workflow
 
+The application supports the following business workflow:
+
 1. Customer registers and logs in.
 2. Customer submits a service request with the required details.
 3. Staff reviews the service request.
@@ -265,21 +284,34 @@ npm run migrate:document-numbers -- --apply
 5. Customer accepts or rejects the quotation.
 6. Manager reviews and approves the accepted quotation.
 7. Manager issues the invoice.
-8. Customer makes a partial or full payment.
+8. Customer makes a partial or full payment, according to the payment rules.
 9. Staff verifies applicable payment records.
 10. Invoice balance and payment status are updated.
 11. Admin and Manager review analytics, reports, and audit logs.
 
+## Demo Videos
+
+The complete application workflow is demonstrated in two video parts.
+
+- [QIMS Demo – Part 1](docs/demo-videos/QIMS_Demo_Part1.mov)
+- [QIMS Demo – Part 2](docs/demo-videos/QIMS_Demo_Part2.mov)
+
+Both demonstration videos are stored using Git LFS.
+
 ## Documentation
 
-- Requirements: `docs/requirements.md`
-- User Roles: `docs/user-roles.md`
-- Business Rules: `docs/business-rules.md`
-- API Design: `docs/api/api-design.md`
-- Database Design: `docs/database/database-design.md`
-- ER Diagram: `docs/diagrams/database-erd.png`
-- Testing Reports: `docs/testing/`
-- Postman Collections: `docs/postman/`
+| Document | Location |
+|---|---|
+| Requirements | `docs/requirements.md` |
+| User Roles | `docs/user-roles.md` |
+| Business Rules | `docs/business-rules.md` |
+| API Design | `docs/api/api-design.md` |
+| Database Design | `docs/database/database-design.md` |
+| ER Diagram | `docs/diagrams/database-erd.png` |
+| Testing Reports | `docs/testing/` |
+| Postman Collections | `docs/postman/` |
+| Application Screenshots | `docs/screenshots/` |
+| Demo Videos | `docs/demo-videos/` |
 
 ## Project Status
 
@@ -289,37 +321,39 @@ npm run migrate:document-numbers -- --apply
 | Day 2 | Backend Development and Authentication | Completed |
 | Day 3 | Frontend Development and API Integration | Completed |
 | Day 4 | Business Rules and Edge Case Testing | Completed |
-| Day 5 | Final Fixes, Documentation and Demonstration | In Progress |
-
-
+| Day 5 | Final Fixes, Documentation and Demonstration | Completed |
 
 ## Application Screenshots
 
 ### Login Page
+
 ![Login Page](docs/screenshots/screenshot-01.png)
 
 ### Admin Dashboard
+
 ![Admin Dashboard](docs/screenshots/screenshot-02.png)
 
 ### Staff Dashboard
+
 ![Staff Dashboard](docs/screenshots/screenshot-03.png)
 
 ### Manager Dashboard
+
 ![Manager Dashboard](docs/screenshots/screenshot-04.png)
 
 ### Customer Dashboard
+
 ![Customer Dashboard](docs/screenshots/screenshot-05.png)
 
 ### Payment Management
-![Payment Management](docs/screenshots/screenshot-06.png)
 
+![Payment Management](docs/screenshots/screenshot-06.png)
 
 ## Known Limitations
 
 - **PayHere Integration:** The application includes a sample PayHere payment integration. Real merchant credentials have not been configured, so live payment transactions have not been tested.
 - **Email Notifications:** SMTP email notification functionality has not yet been implemented.
 - **Manual Payment Verification:** Payments made through manual payment methods require staff verification before they are confirmed.
-
 
 ## Demo Accounts
 
@@ -334,10 +368,12 @@ Demo account credentials are configured locally and are not published in this pu
 
 To create the Admin, Manager and Staff demo accounts, refer to the backend user creation script.
 
-
+For academic demonstration, demo login credentials should be shared separately with the lecturer through a private channel.
 
 ## Author
 
 **Thanushkanth Jeyaseelan**
 
 GitHub: [Thanushkanth16](https://github.com/Thanushkanth16)
+
+Project Repository: [Quotation-Invoice-Management](https://github.com/Thanushkanth16/Quotation-Invoice-Management)
