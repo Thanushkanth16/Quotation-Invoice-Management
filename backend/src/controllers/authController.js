@@ -1,4 +1,5 @@
 const User = require('../models/User');
+const Customer = require('../models/Customer');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 
@@ -16,49 +17,104 @@ const generateToken = (user) => {
   );
 };
 
+const isValidEmail = (email) =>
+  email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)
+
+const hasStrongRegistrationPassword = password =>
+  typeof password === 'string' &&
+  password.length >= 8 &&
+  /[a-z]/.test(password) &&
+  /[A-Z]/.test(password) &&
+  /\d/.test(password)
+
 // Register Customer
 const register = async (req, res) => {
   try {
-    const { name, email, password } = req.body;
+    const { name, email, phone, password } = req.body;
 
-    if (!name || !email || !password) {
+    if (!name || !email || !phone || !password) {
       return res.status(400).json({
-        message: 'Name, email and password are required'
+        message: 'Name, email, phone number and password are required'
       });
     }
 
     if (typeof name !== 'string' ||
         typeof email !== 'string' ||
+        typeof phone !== 'string' ||
         typeof password !== 'string') {
       return res.status(400).json({
         message: 'Invalid input'
       });
     }
 
-    if (password.length < 6) {
+    const normalizedName = name.trim()
+    const normalizedEmail = email.trim().toLowerCase()
+    const normalizedPhone = phone.trim()
+    if (normalizedName.length < 2 || normalizedName.length > 100) {
       return res.status(400).json({
-        message: 'Password must contain at least 6 characters'
-      });
+        message: 'Name must be between 2 and 100 characters'
+      })
+    }
+    if (!isValidEmail(normalizedEmail)) {
+      return res.status(400).json({
+        message: 'Enter a valid email address'
+      })
     }
 
-    const existingUser = await User.findOne({
-      email: email.trim().toLowerCase()
-    });
+    if (!/^\d{10}$/.test(normalizedPhone)) {
+      return res.status(400).json({
+        message: 'Phone number must contain exactly 10 digits'
+      })
+    }
+    if (!hasStrongRegistrationPassword(password)) {
+      return res.status(400).json({
+        message: 'Password must be at least 8 characters and include an uppercase letter, a lowercase letter, and a number'
+      })
+    }
+    if (Buffer.byteLength(password, 'utf8') > 72) {
+      return res.status(400).json({
+        message: 'Password cannot exceed 72 bytes'
+      })
+    }
 
+    const existingUser = await User.findOne({ email: normalizedEmail })
     if (existingUser) {
       return res.status(409).json({
         message: 'Email already registered'
       });
     }
 
+    const existingCustomer = await Customer.findOne({ phone: normalizedPhone })
+    if (existingCustomer) {
+      return res.status(409).json({
+        message: 'Phone number already registered'
+      })
+    }
+
     const hashedPassword = await bcrypt.hash(password, 12);
 
     const user = await User.create({
-      name: name.trim(),
-      email: email.trim().toLowerCase(),
+      name: normalizedName,
+      email: normalizedEmail,
       password: hashedPassword,
       role: 'customer'
     });
+
+    try {
+      await Customer.create({
+        userId: user._id,
+        name: user.name,
+        email: user.email,
+        phone: normalizedPhone
+      })
+    } catch (error) {
+      try {
+        await User.deleteOne({ _id: user._id })
+      } catch (cleanupError) {
+        console.error('Failed to remove account after customer profile creation failed:', cleanupError)
+      }
+      throw error
+    }
 
     const token = generateToken(user);
 
@@ -69,13 +125,16 @@ const register = async (req, res) => {
         id: user._id,
         name: user.name,
         email: user.email,
+        phone: normalizedPhone,
         role: user.role
       }
     });
   } catch (error) {
     if (error.code === 11000) {
       return res.status(409).json({
-        message: 'Email already registered'
+        message: error.keyPattern?.phone || error.keyValue?.phone
+          ? 'Phone number already registered'
+          : 'Email already registered'
       });
     }
 
@@ -93,7 +152,8 @@ const login = async (req, res) => {
     if (typeof email !== 'string' ||
         typeof password !== 'string' ||
         !email.trim() ||
-        !password) {
+        !password ||
+        !isValidEmail(email.trim().toLowerCase())) {
       return res.status(400).json({
         message: 'Valid email and password are required'
       });
@@ -136,4 +196,4 @@ const login = async (req, res) => {
   }
 };
 
-module.exports = { register, login };
+module.exports = { register, login, hasStrongRegistrationPassword };

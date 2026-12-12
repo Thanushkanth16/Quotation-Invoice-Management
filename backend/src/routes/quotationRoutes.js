@@ -16,6 +16,14 @@ const {
 } = require('../controllers/quotationController')
 
 const { protect, authorize } = require('../middleware/authMiddleware')
+const { getQuotationPdf } = require('../controllers/pdfController')
+
+router.get(
+  '/:id/pdf',
+  protect,
+  authorize('admin', 'manager', 'staff', 'customer'),
+  getQuotationPdf
+)
 
 // View quotations
 router.get(
@@ -29,7 +37,7 @@ router.get(
 router.patch(
   '/:id/send',
   protect,
-  authorize('admin', 'manager', 'staff'),
+  authorize('staff'),
   sendQuotation
 )
 
@@ -37,7 +45,7 @@ router.patch(
 router.patch(
   '/:id/approve',
   protect,
-  authorize('admin', 'manager'),
+  authorize('manager'),
   approveQuotation
 )
 
@@ -45,7 +53,7 @@ router.patch(
 router.patch(
   '/:id/reject-approval',
   protect,
-  authorize('admin', 'manager'),
+  authorize('manager'),
   rejectQuotationApproval
 )
 
@@ -77,7 +85,7 @@ router.get(
 router.post(
   '/',
   protect,
-  authorize('admin', 'manager', 'staff'),
+  authorize('staff'),
   createQuotation
 )
 
@@ -85,7 +93,7 @@ router.post(
 router.put(
   '/:id',
   protect,
-  authorize('admin', 'manager', 'staff'),
+  authorize('staff'),
   updateQuotation
 )
 
@@ -93,7 +101,7 @@ router.put(
 router.delete(
   '/:id',
   protect,
-  authorize('admin', 'manager'),
+  authorize('admin', 'manager', 'staff'),
   deleteQuotation
 )
 

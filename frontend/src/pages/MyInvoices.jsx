@@ -1,6 +1,12 @@
 
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import API from '../services/api'
+import {
+  getAvailablePaymentAmount,
+  hasPartialPayment,
+  isServiceCompleted
+} from '../utils/invoicePayments'
 
 function MyInvoices() {
   const [invoices, setInvoices] = useState([])
@@ -23,6 +29,8 @@ function MyInvoices() {
     }
 
     fetchMyInvoices()
+    const refreshTimer = window.setInterval(fetchMyInvoices, 15000)
+    return () => window.clearInterval(refreshTimer)
   }, [])
 
   const formatAmount = (amount) => {
@@ -43,6 +51,7 @@ function MyInvoices() {
     const styles = {
       draft: 'bg-gray-100 text-gray-700',
       issued: 'bg-blue-100 text-blue-700',
+      unpaid: 'bg-blue-100 text-blue-700',
       partially_paid: 'bg-orange-100 text-orange-700',
       paid: 'bg-green-100 text-green-700',
       overdue: 'bg-red-100 text-red-700',
@@ -50,6 +59,20 @@ function MyInvoices() {
     }
 
     return styles[status] || 'bg-gray-100 text-gray-700'
+  }
+
+  const downloadPdf = async (invoice) => {
+    try {
+      const response = await API.get(`/invoices/${invoice._id}/pdf`, { responseType: 'blob' })
+      const url = window.URL.createObjectURL(response.data)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `${invoice.invoiceNumber}.pdf`
+      link.click()
+      window.URL.revokeObjectURL(url)
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to download invoice PDF')
+    }
   }
 
   if (loading) {
@@ -62,15 +85,13 @@ function MyInvoices() {
 
   return (
     <div className="p-6">
-      <div className="mb-6">
-        <h1 className="text-2xl font-bold text-gray-800">
-          My Invoices
-        </h1>
-
-        <p className="mt-1 text-gray-500">
-          View your invoices and payment details.
-        </p>
-      </div>
+      <header className="page-heading customer-invoice-heading">
+        <div>
+          <p className="page-eyebrow">Billing</p>
+          <h1>My Invoices</h1>
+          <p>View your invoices and payment details.</p>
+        </div>
+      </header>
 
       {error && (
         <div className="mb-4 rounded-lg bg-red-100 p-4 text-red-700">
@@ -90,59 +111,77 @@ function MyInvoices() {
         </div>
       ) : (
         !error && (
-          <div className="overflow-x-auto rounded-xl bg-white shadow">
-            <table className="w-full min-w-[1050px] text-left">
-              <thead className="bg-gray-100 text-sm text-gray-600">
-                <tr>
-                  <th className="p-4">Invoice Number</th>
-                  <th className="p-4">Date</th>
-                  <th className="p-4">Total Amount</th>
-                  <th className="p-4">Paid Amount</th>
-                  <th className="p-4">Balance</th>
-                  <th className="p-4">Due Date</th>
-                  <th className="p-4">Status</th>
-                </tr>
-              </thead>
-
-              <tbody>
-                {invoices.map((invoice) => (
-                  <tr
-                    key={invoice._id}
-                    className="border-t border-gray-100"
-                  >
-                    <td className="p-4 font-medium text-gray-800">
-                      {invoice.invoiceNumber}
-                    </td>
-
-                    <td className="p-4 text-gray-600">
-                      {new Date(invoice.createdAt).toLocaleDateString()}
-                    </td>
-
-                    <td className="p-4 font-medium text-gray-800">
-                      LKR {formatAmount(invoice.total)}
-                    </td>
-
-                    <td className="p-4 text-green-700">
-                      LKR {formatAmount(invoice.paidAmount)}
-                    </td>
-
-                    <td className="p-4 font-medium text-orange-700">
-                      LKR {formatAmount(invoice.balance)}
-                    </td>
-
-                    <td className="p-4 text-gray-600">
-                      {new Date(invoice.dueDate).toLocaleDateString()}
-                    </td>
-
-                    <td className="p-4">
-                      <span className={`rounded-full px-3 py-1 text-xs font-semibold ${getStatusStyle(invoice.status)}`}>
-                        {formatStatus(invoice.status)}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="customer-invoice-list">
+            {invoices.map(invoice => (
+              <article className="customer-invoice-card" key={invoice._id}>
+                <header className="customer-invoice-card-header">
+                  <div>
+                    <span className="invoice-card-label">Invoice</span>
+                    <h2>{invoice.invoiceNumber}</h2>
+                  </div>
+                  <span className={`rounded-full px-3 py-1 text-xs font-semibold ${getStatusStyle(invoice.paymentStatus || invoice.status)}`}>
+                    {formatStatus(invoice.paymentStatus || invoice.status)}
+                  </span>
+                </header>
+                <dl className="customer-invoice-details">
+                  <div>
+                    <dt>Total amount</dt>
+                    <dd>LKR {formatAmount(invoice.total)}</dd>
+                  </div>
+                  <div>
+                    <dt>Paid amount</dt>
+                    <dd className="invoice-paid-value">LKR {formatAmount(invoice.paidAmount)}</dd>
+                  </div>
+                  <div>
+                    <dt>Outstanding balance</dt>
+                    <dd className="invoice-balance-value">LKR {formatAmount(invoice.balance)}</dd>
+                  </div>
+                  <div>
+                    <dt>Invoice date</dt>
+                    <dd>{new Date(invoice.invoiceDate || invoice.createdAt).toLocaleDateString()}</dd>
+                  </div>
+                  <div>
+                    <dt>Due date</dt>
+                    <dd>{new Date(invoice.dueDate).toLocaleDateString()}</dd>
+                  </div>
+                  <div className="invoice-payment-details">
+                    <dt>Payment details</dt>
+                    <dd>{invoice.paymentDetails || 'Contact the office for payment instructions.'}</dd>
+                  </div>
+                </dl>
+                <div className="customer-invoice-actions">
+                  {invoice.status !== 'draft' && (
+                    <button type="button" className="qi-button qi-button-secondary" onClick={() => downloadPdf(invoice)}>
+                      Download PDF
+                    </button>
+                  )}
+                  {['issued', 'partially_paid', 'overdue'].includes(invoice.status) &&
+                    Number(invoice.balance?.$numberDecimal ?? invoice.balance ?? 0) > 0 && (
+                      hasPartialPayment(invoice) ? (
+                        <div className="customer-invoice-action-group">
+                          <Link
+                            to={`/payments?invoiceId=${invoice._id}&payRemaining=true`}
+                            className="qi-button qi-button-primary"
+                          >
+                            Pay remaining balance
+                          </Link>
+                          {(!isServiceCompleted(invoice) || getAvailablePaymentAmount(invoice) <= 0) && (
+                            <p className="customer-invoice-action-note">
+                              {isServiceCompleted(invoice)
+                                ? 'Payment pending verification'
+                                : 'Available after service completion'}
+                            </p>
+                          )}
+                        </div>
+                      ) : (
+                        <Link to={`/payments?invoiceId=${invoice._id}`} className="qi-button qi-button-primary">
+                          {getAvailablePaymentAmount(invoice) > 0 ? 'Make payment' : 'View payment status'}
+                        </Link>
+                      )
+                    )}
+                </div>
+              </article>
+            ))}
           </div>
         )
       )}

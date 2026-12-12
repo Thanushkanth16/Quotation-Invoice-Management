@@ -3,35 +3,54 @@ const mongoose = require('mongoose')
 
 const Quotation = require('../models/Quotation')
 const Customer = require('../models/Customer')
+const ServiceRequest = require('../models/ServiceRequest')
+const { notifyCustomer, notifyRole, audit } = require('../utils/workflowEvents')
+const {
+  nextAvailableWorkflowNumber,
+  nextUniqueDocumentNumber,
+  parseDocumentNumber
+} = require('../utils/documentNumber')
 
 // Convert amount to safe two-decimal value
 const toCents = (value) => {
   const number = Number(value)
 
-  if (!Number.isFinite(number) || number < 0 || !Number.isSafeInteger(Math.round(number * 100))) {
+  const cents = Math.round(number * 100)
+  if (
+    !Number.isFinite(number) ||
+    number < 0 ||
+    !Number.isSafeInteger(cents) ||
+    Math.abs(number * 100 - cents) > 1e-7
+  ) {
     throw new Error('Invalid financial amount')
   }
 
-  return Math.round(number * 100)
+  return cents
 }
 
 const fromCents = (value) => (value / 100).toFixed(2)
 
 // Calculate quotation totals
-const calculateTotals = (items, discountRate = 0, taxRate = 0) => {
-  if (!Array.isArray(items) || items.length === 0) {
-    throw new Error('At least one item is required')
+const calculateTotals = (items, discountRate = 0, taxRate = 0, additionalCharges = 0) => {
+  if (!Array.isArray(items) || items.length === 0 || items.length > 50) {
+    throw new Error('Provide between 1 and 50 quotation items')
   }
 
   const discount = Number(discountRate)
   const tax = Number(taxRate)
+  const additionalChargesCents = toCents(additionalCharges)
 
-  if (!Number.isFinite(discount) || discount < 0 || discount > 100) {
+  if (!Number.isFinite(discount) || discount < 0 || discount > 100 ||
+      Math.abs(discount * 100 - Math.round(discount * 100)) > 1e-7) {
     throw new Error('Discount rate must be between 0 and 100')
   }
 
-  if (!Number.isFinite(tax) || tax < 0 || tax > 100) {
+  if (!Number.isFinite(tax) || tax < 0 || tax > 100 ||
+      Math.abs(tax * 100 - Math.round(tax * 100)) > 1e-7) {
     throw new Error('Tax rate must be between 0 and 100')
+  }
+  if (!Number.isSafeInteger(additionalChargesCents)) {
+    throw new Error('Additional charges must be a valid non-negative amount')
   }
 
   let subtotalCents = 0
@@ -42,7 +61,11 @@ const calculateTotals = (items, discountRate = 0, taxRate = 0) => {
     if (
       typeof item.description !== 'string' ||
       !item.description.trim() ||
-      !Number.isInteger(quantity) ||
+      item.description.trim().length > 500 ||
+      item.unitPrice === '' ||
+      item.unitPrice === null ||
+      item.unitPrice === undefined ||
+      !Number.isSafeInteger(quantity) ||
       quantity < 1
     ) {
       throw new Error('Invalid quotation item')
@@ -68,14 +91,25 @@ const calculateTotals = (items, discountRate = 0, taxRate = 0) => {
     }
   })
 
-  const discountCents = Math.round(subtotalCents * discount / 100)
-  const taxableCents = subtotalCents - discountCents
+  const beforeDiscountCents = subtotalCents + additionalChargesCents
+  const discountCents = Math.round(beforeDiscountCents * discount / 100)
+  const taxableCents = beforeDiscountCents - discountCents
   const taxCents = Math.round(taxableCents * tax / 100)
   const totalCents = taxableCents + taxCents
+  if (
+    !Number.isSafeInteger(beforeDiscountCents) ||
+    !Number.isSafeInteger(discountCents) ||
+    !Number.isSafeInteger(taxableCents) ||
+    !Number.isSafeInteger(taxCents) ||
+    !Number.isSafeInteger(totalCents)
+  ) {
+    throw new Error('Quotation amount exceeds the supported limit')
+  }
 
   return {
     items: calculatedItems,
     subtotal: fromCents(subtotalCents),
+    additionalCharges: fromCents(additionalChargesCents),
     discountRate: discount.toFixed(2),
     discountAmount: fromCents(discountCents),
     taxRate: tax.toFixed(2),
@@ -103,12 +137,15 @@ const getQuotations = async (req, res) => {
       }
 
       filter.customerId = customer._id
+      filter.status = { $ne: 'draft' }
     }
 
     const quotations = await Quotation.find(filter)
       .populate('customerId', 'name email phone')
+      .populate({ path: 'serviceRequestId', select: '-referenceFiles.data' })
       .populate('createdBy', 'name email role')
       .populate('approvedBy', 'name email role')
+      .populate('approvalHistory.by', 'name email role')
       .sort({ createdAt: -1 })
 
     return res.status(200).json({
@@ -138,14 +175,19 @@ const getQuotationById = async (req, res) => {
 
     const quotation = await Quotation.findById(req.params.id)
       .populate('customerId', 'name email phone')
+      .populate({ path: 'serviceRequestId', select: '-referenceFiles.data' })
       .populate('createdBy', 'name email role')
       .populate('approvedBy', 'name email role')
+      .populate('approvalHistory.by', 'name email role')
 
     if (!quotation) {
       return res.status(404).json({
         success: false,
         message: 'Quotation not found'
       })
+    }
+    if (req.user.role === 'customer' && quotation.status === 'draft') {
+      return res.status(404).json({ success: false, message: 'Quotation not found' })
     }
 
     if (req.user.role === 'customer') {
@@ -183,9 +225,14 @@ const createQuotation = async (req, res) => {
   try {
     const {
       customerId,
+      serviceRequestId,
       items,
       discountRate = 0,
-      taxRate = 0
+      taxRate = 0,
+      additionalCharges = 0,
+      validUntil,
+      deliveryTime = '',
+      paymentTerms = ''
     } = req.body
 
     if (!mongoose.isValidObjectId(customerId)) {
@@ -204,16 +251,50 @@ const createQuotation = async (req, res) => {
       })
     }
 
-    const totals = calculateTotals(items, discountRate, taxRate)
+    let serviceRequest = null
+    if (serviceRequestId) {
+      if (!mongoose.isValidObjectId(serviceRequestId)) {
+        return res.status(400).json({ success: false, message: 'Invalid service request ID' })
+      }
+      serviceRequest = await ServiceRequest.findById(serviceRequestId)
+      if (!serviceRequest || serviceRequest.customerId.toString() !== customerId.toString()) {
+        return res.status(400).json({ success: false, message: 'Service request does not belong to this customer' })
+      }
+      if (!['submitted', 'under_review', 'clarification_needed', 'quoted'].includes(serviceRequest.status)) {
+        return res.status(400).json({ success: false, message: 'This service request is not available for quotation' })
+      }
+      const existing = await Quotation.findOne({ serviceRequestId, status: { $ne: 'rejected' } })
+      if (existing) {
+        return res.status(409).json({ success: false, message: 'A quotation already exists for this service request' })
+      }
+    }
 
+    const totals = calculateTotals(items, discountRate, taxRate, additionalCharges)
+
+    const requestNumber = serviceRequest && parseDocumentNumber(serviceRequest.requestNumber)
+    if (serviceRequest && requestNumber?.prefix !== 'REQ') {
+      return res.status(409).json({
+        success: false,
+        message: 'The service request number is not in the current format. Migrate document numbers before creating a quotation.'
+      })
+    }
+    const quotationNumber = serviceRequest
+      ? await nextAvailableWorkflowNumber('QUO', requestNumber.sequence, Quotation, 'quotationNumber')
+      : await nextUniqueDocumentNumber('QUO', Quotation, 'quotationNumber')
     const quotation = await Quotation.create({
-      quotationNumber: `QUO-${Date.now()}`,
+      quotationNumber,
       customerId,
+      serviceRequestId: serviceRequest?._id || null,
       createdBy: req.user.id,
       ...totals,
+      validUntil: validUntil ? new Date(validUntil) : null,
+      deliveryTime: typeof deliveryTime === 'string' ? deliveryTime.trim() : '',
+      paymentTerms: typeof paymentTerms === 'string' ? paymentTerms.trim() : '',
       status: 'draft',
       managerApproval: 'pending'
     })
+
+    await audit(req, 'quotation.created', 'quotation', quotation._id, { quotationNumber: quotation.quotationNumber })
 
     return res.status(201).json({
       success: true,
@@ -273,7 +354,11 @@ const updateQuotation = async (req, res) => {
       customerId,
       items,
       discountRate = 0,
-      taxRate = 0
+      taxRate = 0,
+      additionalCharges = 0,
+      validUntil,
+      deliveryTime,
+      paymentTerms
     } = req.body
 
     if (customerId !== undefined) {
@@ -296,9 +381,12 @@ const updateQuotation = async (req, res) => {
       quotation.customerId = customerId
     }
 
-    const totals = calculateTotals(items, discountRate, taxRate)
+    const totals = calculateTotals(items, discountRate, taxRate, additionalCharges)
 
     Object.assign(quotation, totals)
+    if (validUntil !== undefined) quotation.validUntil = validUntil ? new Date(validUntil) : null
+    if (deliveryTime !== undefined) quotation.deliveryTime = deliveryTime.trim()
+    if (paymentTerms !== undefined) quotation.paymentTerms = paymentTerms.trim()
 
     await quotation.save()
 
@@ -342,11 +430,44 @@ const sendQuotation = async (req, res) => {
         message: 'Only draft quotations can be sent'
       })
     }
+    if (!quotation.deliveryTime?.trim() || !quotation.paymentTerms?.trim()) {
+      return res.status(400).json({
+        success: false,
+        message: 'Delivery time and payment terms are required before sending a quotation'
+      })
+    }
+    if (quotation.validUntil && quotation.validUntil <= new Date()) {
+      return res.status(400).json({
+        success: false,
+        message: 'Quotation validity date must be in the future'
+      })
+    }
 
     quotation.status = 'sent'
     quotation.managerApproval = 'pending'
 
     await quotation.save()
+    if (quotation.serviceRequestId) {
+      await ServiceRequest.findByIdAndUpdate(quotation.serviceRequestId, {
+        $set: { status: 'quoted' },
+        $push: { statusHistory: { status: 'quoted', by: req.user.id, at: new Date() } }
+      })
+    }
+    await notifyCustomer(quotation.customerId, {
+      type: 'quotation.sent',
+      title: 'New quotation received',
+      message: `Quotation ${quotation.quotationNumber} is ready for your review.`,
+      relatedType: 'quotation',
+      relatedId: quotation._id
+    })
+    await notifyRole('manager', {
+      type: 'quotation.sent',
+      title: 'Quotation sent to customer',
+      message: `Quotation ${quotation.quotationNumber} was sent and is awaiting the customer's decision.`,
+      relatedType: 'quotation',
+      relatedId: quotation._id
+    })
+    await audit(req, 'quotation.sent', 'quotation', quotation._id, { quotationNumber: quotation.quotationNumber })
 
     return res.status(200).json({
       success: true,
@@ -382,10 +503,10 @@ const approveQuotation = async (req, res) => {
       })
     }
 
-    if (quotation.status !== 'sent') {
+    if (quotation.status !== 'accepted') {
       return res.status(400).json({
         success: false,
-        message: 'Only sent quotations can be approved'
+        message: 'Only customer-accepted quotations can be approved'
       })
     }
 
@@ -398,8 +519,21 @@ const approveQuotation = async (req, res) => {
 
     quotation.managerApproval = 'approved'
     quotation.approvedBy = req.user.id
+    quotation.approvalHistory.push({
+      action: 'approved',
+      by: req.user.id,
+      at: new Date()
+    })
 
     await quotation.save()
+    await notifyCustomer(quotation.customerId, {
+      type: 'quotation.manager_approved',
+      title: 'Quotation approved',
+      message: `Quotation ${quotation.quotationNumber} has been approved by the manager.`,
+      relatedType: 'quotation',
+      relatedId: quotation._id
+    })
+    await audit(req, 'quotation.manager_approved', 'quotation', quotation._id)
 
     return res.status(200).json({
       success: true,
@@ -435,10 +569,10 @@ const rejectQuotationApproval = async (req, res) => {
       })
     }
 
-    if (quotation.status !== 'sent') {
+    if (quotation.status !== 'accepted') {
       return res.status(400).json({
         success: false,
-        message: 'Only sent quotations can be rejected'
+        message: 'Only customer-accepted quotations can be rejected'
       })
     }
 
@@ -448,11 +582,30 @@ const rejectQuotationApproval = async (req, res) => {
         message: 'Quotation has already been reviewed'
       })
     }
+    const reason = typeof req.body.reason === 'string' ? req.body.reason.trim() : ''
+    if (!reason) {
+      return res.status(400).json({ success: false, message: 'A manager rejection reason is required' })
+    }
 
     quotation.managerApproval = 'rejected'
     quotation.approvedBy = req.user.id
+    quotation.managerRejectionReason = reason
+    quotation.approvalHistory.push({
+      action: 'approval_rejected',
+      by: req.user.id,
+      reason: quotation.managerRejectionReason,
+      at: new Date()
+    })
 
     await quotation.save()
+    await notifyCustomer(quotation.customerId, {
+      type: 'quotation.manager_rejected',
+      title: 'Quotation not approved',
+      message: `Quotation ${quotation.quotationNumber} was rejected by the manager. Reason: ${quotation.managerRejectionReason}`,
+      relatedType: 'quotation',
+      relatedId: quotation._id
+    })
+    await audit(req, 'quotation.manager_rejected', 'quotation', quotation._id, { reason: quotation.managerRejectionReason })
 
     return res.status(200).json({
       success: true,
@@ -508,17 +661,37 @@ const acceptQuotation = async (req, res) => {
 
     if (
       quotation.status !== 'sent' ||
-      quotation.managerApproval !== 'approved'
+      quotation.managerApproval !== 'pending'
     ) {
       return res.status(400).json({
         success: false,
-        message: 'Only manager-approved sent quotations can be accepted'
+        message: 'Only sent quotations awaiting manager review can be accepted'
+      })
+    }
+    if (quotation.validUntil && quotation.validUntil < new Date()) {
+      return res.status(400).json({
+        success: false,
+        message: 'This quotation has expired'
       })
     }
 
     quotation.status = 'accepted'
+    quotation.managerApproval = 'pending'
+    quotation.approvalHistory.push({
+      action: 'accepted',
+      by: req.user.id,
+      at: new Date()
+    })
 
     await quotation.save()
+    await notifyRole('manager', {
+      type: 'quotation.customer_accepted',
+      title: 'Customer accepted quotation',
+      message: `${quotation.quotationNumber} was accepted by the customer and is ready for manager review.`,
+      relatedType: 'quotation',
+      relatedId: quotation._id
+    })
+    await audit(req, 'quotation.customer_accepted', 'quotation', quotation._id)
 
     return res.status(200).json({
       success: true,
@@ -574,17 +747,36 @@ const rejectQuotation = async (req, res) => {
 
     if (
       quotation.status !== 'sent' ||
-      quotation.managerApproval !== 'approved'
+      quotation.managerApproval !== 'pending'
     ) {
       return res.status(400).json({
         success: false,
-        message: 'Only manager-approved sent quotations can be rejected'
+        message: 'Only sent quotations awaiting manager review can be rejected'
       })
+    }
+    const reason = typeof req.body.reason === 'string' ? req.body.reason.trim() : ''
+    if (!reason) {
+      return res.status(400).json({ success: false, message: 'A rejection reason is required' })
     }
 
     quotation.status = 'rejected'
+    quotation.rejectionReason = reason
+    quotation.approvalHistory.push({
+      action: 'rejected',
+      by: req.user.id,
+      reason: quotation.rejectionReason,
+      at: new Date()
+    })
 
     await quotation.save()
+    await notifyRole('manager', {
+      type: 'quotation.customer_rejected',
+      title: 'Customer rejected quotation',
+      message: `${quotation.quotationNumber} was rejected by the customer. Reason: ${quotation.rejectionReason}`,
+      relatedType: 'quotation',
+      relatedId: quotation._id
+    })
+    await audit(req, 'quotation.customer_rejected', 'quotation', quotation._id, { reason: quotation.rejectionReason })
 
     return res.status(200).json({
       success: true,
@@ -666,5 +858,6 @@ module.exports = {
   approveQuotation,
   rejectQuotationApproval,
   acceptQuotation,
-  rejectQuotation
+  rejectQuotation,
+  calculateTotals
 }

@@ -6,6 +6,7 @@ function MyQuotations() {
   const [quotations, setQuotations] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [expandedId, setExpandedId] = useState(null)
 
   useEffect(() => {
     const fetchMyQuotations = async () => {
@@ -23,6 +24,8 @@ function MyQuotations() {
     }
 
     fetchMyQuotations()
+    const refreshTimer = window.setInterval(fetchMyQuotations, 15000)
+    return () => window.clearInterval(refreshTimer)
   }, [])
 
   const formatAmount = (amount) => {
@@ -48,6 +51,43 @@ function MyQuotations() {
     }
 
     return styles[status] || 'bg-gray-100 text-gray-700'
+  }
+
+  const handleDecision = async (quotationId, decision) => {
+    const reason = decision === 'reject'
+      ? window.prompt('Enter a rejection reason:')?.trim()
+      : ''
+    if (decision === 'reject' && !reason) {
+      setError('A rejection reason is required')
+      return
+    }
+
+    try {
+      setError('')
+      await API.patch(`/quotations/${quotationId}/${decision}`, decision === 'reject' ? { reason } : {})
+      await refreshQuotations()
+    } catch (err) {
+      setError(err.response?.data?.message || `Failed to ${decision} quotation`)
+    }
+  }
+
+  const refreshQuotations = async () => {
+    const response = await API.get('/quotations')
+    setQuotations(response.data.quotations || [])
+  }
+
+  const downloadPdf = async (quotation) => {
+    try {
+      const response = await API.get(`/quotations/${quotation._id}/pdf`, { responseType: 'blob' })
+      const url = window.URL.createObjectURL(response.data)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `${quotation.quotationNumber}.pdf`
+      link.click()
+      window.URL.revokeObjectURL(url)
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to download quotation PDF')
+    }
   }
 
   if (loading) {
@@ -95,6 +135,7 @@ function MyQuotations() {
                   <th className="p-4">Total Amount</th>
                   <th className="p-4">Status</th>
                   <th className="p-4">Approval</th>
+                  <th className="p-4">Actions</th>
                 </tr>
               </thead>
 
@@ -124,6 +165,87 @@ function MyQuotations() {
 
                     <td className="p-4 text-gray-600">
                       {formatStatus(quotation.managerApproval)}
+                    </td>
+                    <td className="p-4">
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setExpandedId(expandedId === quotation._id ? null : quotation._id)}
+                          className="rounded bg-slate-100 px-3 py-2 text-slate-700"
+                        >
+                          {expandedId === quotation._id ? 'Hide details' : 'Details'}
+                        </button>
+                        {quotation.status === 'sent' && quotation.managerApproval === 'pending' && (
+                          <>
+                          <button
+                            type="button"
+                            onClick={() => handleDecision(quotation._id, 'accept')}
+                            className="rounded bg-green-100 px-3 py-2 text-green-700 hover:bg-green-200"
+                          >
+                            Accept
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDecision(quotation._id, 'reject')}
+                            className="rounded bg-red-100 px-3 py-2 text-red-700 hover:bg-red-200"
+                          >
+                            Reject
+                          </button>
+                          </>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => downloadPdf(quotation)}
+                          className="rounded bg-blue-100 px-3 py-2 text-blue-700"
+                        >
+                          PDF
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+                {quotations.map(quotation => expandedId === quotation._id && (
+                  <tr key={`${quotation._id}-details`} className="border-t bg-gray-50">
+                    <td colSpan="6" className="p-5">
+                      {quotation.serviceRequestId && (
+                        <div className="mb-4">
+                          <h3 className="font-semibold text-gray-800">Related service request</h3>
+                          <p className="mt-1">{quotation.serviceRequestId.requestNumber} · {quotation.serviceRequestId.serviceName} · Qty {quotation.serviceRequestId.quantity}</p>
+                          <p className="mt-1 whitespace-pre-wrap text-gray-600">{quotation.serviceRequestId.description}</p>
+                          <p className="mt-1 whitespace-pre-wrap text-gray-600">{quotation.serviceRequestId.detailedRequirements}</p>
+                        </div>
+                      )}
+                      <h3 className="font-semibold text-gray-800">Quotation details</h3>
+                      <ul className="mt-2 space-y-1">
+                        {quotation.items.map((item, index) => (
+                          <li key={`${quotation._id}-item-${index}`}>
+                            {item.description} · Qty {item.quantity} · LKR {formatAmount(item.unitPrice)} each · LKR {formatAmount(item.amount)}
+                          </li>
+                        ))}
+                      </ul>
+                      <p className="mt-2">Subtotal: LKR {formatAmount(quotation.subtotal)}</p>
+                      <p>Additional charges: LKR {formatAmount(quotation.additionalCharges)}</p>
+                      <p>Discount: LKR {formatAmount(quotation.discountAmount)}</p>
+                      <p>Tax: LKR {formatAmount(quotation.taxAmount)}</p>
+                      <p className="font-bold">Total: LKR {formatAmount(quotation.total)}</p>
+                      {quotation.validUntil && <p className="mt-1">Valid until: {new Date(quotation.validUntil).toLocaleDateString()}</p>}
+                      {quotation.deliveryTime && <p className="mt-1">Delivery time: {quotation.deliveryTime}</p>}
+                      {quotation.paymentTerms && <p className="mt-1 whitespace-pre-wrap">Payment terms: {quotation.paymentTerms}</p>}
+                      {quotation.managerRejectionReason && <p className="mt-2 text-red-700">Manager response: {quotation.managerRejectionReason}</p>}
+                      {quotation.rejectionReason && <p className="mt-2 text-red-700">Your rejection reason: {quotation.rejectionReason}</p>}
+                      {quotation.approvalHistory?.length > 0 && (
+                        <div className="mt-3">
+                          <h4 className="font-semibold text-gray-800">Approval history</h4>
+                          <ul className="mt-1 space-y-1 text-gray-600">
+                            {quotation.approvalHistory.map((entry, index) => (
+                              <li key={`${quotation._id}-history-${index}`}>
+                                {formatStatus(entry.action)} by {entry.by?.name || 'user'} · {new Date(entry.at).toLocaleString()}
+                                {entry.reason ? ` · Reason: ${entry.reason}` : ''}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
                     </td>
                   </tr>
                 ))}

@@ -10,6 +10,12 @@ coverage/
 .postman/
 postman/
 
-# Allow project Postman collection
+# Allow the checked-in workflow collection and its fixture
+!postman/
+postman/*
+!postman/workflow.postman_collection.json
+!postman/test-data/
+postman/test-data/*
+!postman/test-data/payment-receipt.pdf
 !docs/postman/
 !docs/postman/**

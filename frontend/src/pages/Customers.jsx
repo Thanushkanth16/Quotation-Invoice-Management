@@ -33,13 +33,33 @@ function Customers() {
   }
 
   useEffect(() => {
-    fetchCustomers()
+    let active = true
+    const loadCustomers = async () => {
+      try {
+        const response = await API.get('/customers')
+        if (!active) return
+        setCustomers(response.data.customers || [])
+        setError('')
+      } catch (err) {
+        if (active) setError(err.response?.data?.message || 'Failed to load customers')
+      } finally {
+        if (active) setLoading(false)
+      }
+    }
+
+    loadCustomers()
+    return () => {
+      active = false
+    }
   }, [])
 
   const handleChange = (e) => {
+    const value = e.target.name === 'phone'
+      ? e.target.value.replace(/\D/g, '').slice(0, 10)
+      : e.target.value
     setForm({
       ...form,
-      [e.target.name]: e.target.value,
+      [e.target.name]: value,
     })
   }
 
@@ -50,6 +70,31 @@ function Customers() {
 
   const handleSubmit = async (e) => {
     e.preventDefault()
+    setError('')
+    setMessage('')
+    const name = form.name.trim()
+    const phone = form.phone.trim()
+    const address = form.address.trim()
+    if (name.length < 2 || name.length > 100) {
+      setError('Customer name must be between 2 and 100 characters')
+      return
+    }
+    if (phone && !/^\d{10}$/.test(phone)) {
+      setError('Phone number must contain exactly 10 digits')
+      return
+    }
+    if (!editingId && !phone) {
+      setError('Phone number is required for a new customer profile')
+      return
+    }
+    if (!editingId && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(form.email.trim())) {
+      setError('Enter a valid customer email address')
+      return
+    }
+    if (address.length > 500 || (!editingId && !address)) {
+      setError('Address is required for new profiles and must be 500 characters or fewer')
+      return
+    }
 
     try {
       setSaving(true)
@@ -58,19 +103,19 @@ function Customers() {
 
       if (editingId) {
         await API.put(`/customers/${editingId}`, {
-          name: form.name,
-          phone: form.phone,
-          address: form.address,
+          name,
+          phone,
+          address,
         })
 
         setMessage('Customer updated successfully')
       } else {
         await API.post('/customers', {
-          userId: form.userId,
-          name: form.name,
-          email: form.email,
-          phone: form.phone,
-          address: form.address,
+          userId: form.userId.trim(),
+          name,
+          email: form.email.trim().toLowerCase(),
+          phone,
+          address,
         })
 
         setMessage('Customer created successfully')
@@ -149,7 +194,7 @@ function Customers() {
             {editingId ? 'Edit Customer' : 'Add New Customer'}
           </h2>
 
-          <form onSubmit={handleSubmit}>
+          <form onSubmit={handleSubmit} className="space-y-4">
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               {!editingId && (
                 <div>
@@ -162,8 +207,11 @@ function Customers() {
                     value={form.userId}
                     onChange={handleChange}
                     placeholder="Enter registered customer user ID"
+                    minLength={24}
+                    maxLength={24}
+                    pattern="[a-fA-F0-9]{24}"
                     required
-                    className="w-full rounded-lg border border-slate-300 p-3 outline-none focus:border-blue-500"
+                    className="w-full rounded-xl border border-slate-300 p-3 outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
                   />
                 </div>
               )}
@@ -178,8 +226,11 @@ function Customers() {
                   value={form.name}
                   onChange={handleChange}
                   placeholder="Enter customer name"
+                  minLength={2}
+                  maxLength={100}
+                  pattern=".*\S.*"
                   required
-                  className="w-full rounded-lg border border-slate-300 p-3 outline-none focus:border-blue-500"
+                  className="w-full rounded-xl border border-slate-300 p-3 outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
                 />
               </div>
 
@@ -193,9 +244,11 @@ function Customers() {
                   value={form.email}
                   onChange={handleChange}
                   placeholder="Enter email address"
+                  autoComplete="email"
+                  maxLength={254}
                   required
                   disabled={Boolean(editingId)}
-                  className="w-full rounded-lg border border-slate-300 p-3 outline-none focus:border-blue-500 disabled:bg-slate-100"
+                  className="w-full rounded-xl border border-slate-300 p-3 outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-100 disabled:bg-slate-100"
                 />
               </div>
 
@@ -204,12 +257,17 @@ function Customers() {
                   Phone Number
                 </label>
                 <input
-                  type="text"
+                  type="tel"
                   name="phone"
                   value={form.phone}
                   onChange={handleChange}
-                  placeholder="Enter phone number"
-                  className="w-full rounded-lg border border-slate-300 p-3 outline-none focus:border-blue-500"
+                  placeholder="Enter 10-digit phone number"
+                  inputMode="numeric"
+                  minLength={10}
+                  maxLength={10}
+                  pattern="[0-9]{10}"
+                  required={!editingId}
+                  className="w-full rounded-xl border border-slate-300 p-3 outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
                 />
               </div>
 
@@ -223,7 +281,9 @@ function Customers() {
                   value={form.address}
                   onChange={handleChange}
                   placeholder="Enter address"
-                  className="w-full rounded-lg border border-slate-300 p-3 outline-none focus:border-blue-500"
+                  maxLength={500}
+                  required={!editingId}
+                  className="w-full rounded-xl border border-slate-300 p-3 outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
                 />
               </div>
             </div>

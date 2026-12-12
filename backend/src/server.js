@@ -14,12 +14,17 @@ const invoiceRoutes = require('./routes/invoiceRoutes')
 const paymentRoutes = require('./routes/paymentRoutes')
 const dashboardRoutes = require('./routes/dashboardRoutes')
 const userRoutes = require('./routes/userRoutes')
+const serviceRequestRoutes = require('./routes/serviceRequestRoutes')
+const notificationRoutes = require('./routes/notificationRoutes')
+const auditRoutes = require('./routes/auditRoutes')
+const analyticsRoutes = require('./routes/analyticsRoutes')
 
 const app = express()
 
 // Middleware
 app.use(cors())
 app.use(express.json())
+app.use(express.urlencoded({ extended: false }))
 
 // Home Route
 app.get('/', (req, res) => {
@@ -37,6 +42,10 @@ app.use('/api/invoices', invoiceRoutes)
 app.use('/api/payments', paymentRoutes)
 app.use('/api/dashboard', dashboardRoutes)
 app.use('/api/users', userRoutes)
+app.use('/api/service-requests', serviceRequestRoutes)
+app.use('/api/notifications', notificationRoutes)
+app.use('/api/audit-logs', auditRoutes)
+app.use('/api/analytics', analyticsRoutes)
 
 // Server Configuration
 const PORT = process.env.PORT || 5000

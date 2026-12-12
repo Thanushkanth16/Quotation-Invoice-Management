@@ -27,7 +27,21 @@ function Users() {
   }
 
   useEffect(() => {
-    fetchUsers()
+    let active = true
+    const loadUsers = async () => {
+      try {
+        const response = await API.get('/users')
+        if (active) setUsers(response.data.users || [])
+      } catch (err) {
+        if (active) setError(err.response?.data?.message || 'Failed to load users')
+      } finally {
+        if (active) setLoading(false)
+      }
+    }
+    loadUsers()
+    return () => {
+      active = false
+    }
   }, [])
 
   const handleRoleChange = async (userId, role) => {
@@ -79,7 +93,7 @@ function Users() {
 
   const roleStyle = (role) => {
     const styles = {
-      admin: 'bg-purple-100 text-purple-700',
+      admin: 'bg-blue-100 text-blue-700',
       manager: 'bg-blue-100 text-blue-700',
       staff: 'bg-orange-100 text-orange-700',
       customer: 'bg-green-100 text-green-700'

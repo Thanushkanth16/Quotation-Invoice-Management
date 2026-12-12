@@ -1,0 +1,478 @@
+{
+  "info": {
+    "_postman_id": "be220ba9-808c-424c-8ea4-b32dd511df30",
+    "name": "Quotation Invoice Management - Customer Workflow",
+    "description": "End-to-end customer request, staff quotation, manager approval, invoice, and payment verification flow. Set baseUrl and the seeded staff/manager credentials in the active Postman environment before running.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:5000/api" },
+    { "key": "customerName", "value": "Workflow Test Customer" },
+    { "key": "customerEmail", "value": "workflow-customer@example.test" },
+    { "key": "customerPassword", "value": "ChangeMe123!" },
+    { "key": "staffEmail", "value": "staff@example.test" },
+    { "key": "staffPassword", "value": "ChangeMe123!" },
+    { "key": "managerEmail", "value": "manager@example.test" },
+    { "key": "managerPassword", "value": "ChangeMe123!" },
+    { "key": "customerToken", "value": "" },
+    { "key": "staffToken", "value": "" },
+    { "key": "managerToken", "value": "" },
+    { "key": "customerId", "value": "" },
+    { "key": "serviceRequestId", "value": "" },
+    { "key": "quotationId", "value": "" },
+    { "key": "invoiceId", "value": "" },
+    { "key": "paymentId", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "1. Register customer",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"{{customerName}}\",\n  \"email\": \"{{customerEmail}}\",\n  \"password\": \"{{customerPassword}}\"\n}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{baseUrl}}/auth/register"
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('Customer registration succeeds', () => pm.response.to.have.status(201));",
+            "const body = pm.response.json();",
+            "pm.expect(body.user.role).to.eql('customer');",
+            "pm.environment.set('customerToken', body.token);"
+          ]
+        }
+      }]
+    },
+    {
+      "name": "2. Login staff",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"{{staffEmail}}\",\n  \"password\": \"{{staffPassword}}\"\n}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{baseUrl}}/auth/login"
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('Staff login succeeds', () => pm.response.to.have.status(200));",
+            "const body = pm.response.json();",
+            "pm.expect(body.user.role).to.eql('staff');",
+            "pm.environment.set('staffToken', body.token);"
+          ]
+        }
+      }]
+    },
+    {
+      "name": "3. Resolve customer profile",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{staffToken}}" }],
+        "url": "{{baseUrl}}/customers"
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('Staff can list customers', () => pm.response.to.have.status(200));",
+            "const customer = pm.response.json().customers.find(item => item.email === pm.environment.get('customerEmail'));",
+            "pm.expect(customer, 'registered customer profile').to.exist;",
+            "pm.environment.set('customerId', customer._id);"
+          ]
+        }
+      }]
+    },
+    {
+      "name": "4. Customer submits service request",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{customerToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"serviceName\": \"Office network installation\",\n  \"quantity\": 2,\n  \"description\": \"Install and configure network access points.\",\n  \"detailedRequirements\": \"Include setup and testing in two rooms.\",\n  \"preferredBudget\": 250000,\n  \"requiredDate\": \"{{requiredDate}}\",\n  \"priority\": \"medium\",\n  \"additionalNotes\": \"Contact by email before arrival.\"\n}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{baseUrl}}/service-requests",
+        "description": "Set requiredDate to a future date before running."
+      },
+      "event": [{
+        "listen": "prerequest",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "const date = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);",
+            "pm.environment.set('requiredDate', date.toISOString());"
+          ]
+        }
+      }, {
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('Service request is created', () => pm.response.to.have.status(201));",
+            "const request = pm.response.json().request;",
+            "pm.expect(request.status).to.eql('submitted');",
+            "pm.environment.set('serviceRequestId', request._id);"
+          ]
+        }
+      }]
+    },
+    {
+      "name": "5. Staff sees incoming request",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{staffToken}}" }],
+        "url": "{{baseUrl}}/service-requests"
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('Staff request queue is available', () => pm.response.to.have.status(200));",
+            "const request = pm.response.json().requests.find(item => item._id === pm.environment.get('serviceRequestId'));",
+            "pm.expect(request).to.exist;",
+            "pm.expect(request.detailedRequirements).to.include('two rooms');"
+          ]
+        }
+      }]
+    },
+    {
+      "name": "6. Staff creates quotation from request",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{staffToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"customerId\": \"{{customerId}}\",\n  \"serviceRequestId\": \"{{serviceRequestId}}\",\n  \"items\": [{ \"description\": \"Network installation\", \"quantity\": 2, \"unitPrice\": 100000 }],\n  \"additionalCharges\": 10000,\n  \"discountRate\": 5,\n  \"taxRate\": 10,\n  \"validUntil\": \"{{quotationValidUntil}}\"\n}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{baseUrl}}/quotations"
+      },
+      "event": [{
+        "listen": "prerequest",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.environment.set('quotationValidUntil', new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString());"
+          ]
+        }
+      }, {
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('Quotation is created as draft', () => pm.response.to.have.status(201));",
+            "const quotation = pm.response.json().quotation;",
+            "pm.expect(quotation.serviceRequestId).to.exist;",
+            "pm.expect(Number(quotation.total)).to.be.above(0);",
+            "pm.environment.set('quotationId', quotation._id);"
+          ]
+        }
+      }]
+    },
+    {
+      "name": "7. Staff sends quotation",
+      "request": {
+        "method": "PATCH",
+        "header": [{ "key": "Authorization", "value": "Bearer {{staffToken}}" }],
+        "url": "{{baseUrl}}/quotations/{{quotationId}}/send"
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('Quotation is sent', () => pm.response.to.have.status(200));",
+            "pm.expect(pm.response.json().quotation.status).to.eql('sent');"
+          ]
+        }
+      }]
+    },
+    {
+      "name": "8. Customer views own quotation",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{customerToken}}" }],
+        "url": "{{baseUrl}}/quotations/{{quotationId}}"
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('Customer can view their quotation', () => pm.response.to.have.status(200));",
+            "pm.expect(pm.response.json().quotation.status).to.eql('sent');"
+          ]
+        }
+      }]
+    },
+    {
+      "name": "9. Customer accepts quotation",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{customerToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "url": "{{baseUrl}}/quotations/{{quotationId}}/accept"
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('Customer decision is recorded', () => pm.response.to.have.status(200));",
+            "pm.expect(pm.response.json().quotation.status).to.eql('accepted');"
+          ]
+        }
+      }]
+    },
+    {
+      "name": "10. Login manager",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"{{managerEmail}}\",\n  \"password\": \"{{managerPassword}}\"\n}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{baseUrl}}/auth/login"
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('Manager login succeeds', () => pm.response.to.have.status(200));",
+            "const body = pm.response.json();",
+            "pm.expect(body.user.role).to.eql('manager');",
+            "pm.environment.set('managerToken', body.token);"
+          ]
+        }
+      }]
+    },
+    {
+      "name": "11. Manager sees customer decision",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{managerToken}}" }],
+        "url": "{{baseUrl}}/quotations"
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('Manager can view quotation decisions', () => pm.response.to.have.status(200));",
+            "const quotation = pm.response.json().quotations.find(item => item._id === pm.environment.get('quotationId'));",
+            "pm.expect(quotation.status).to.eql('accepted');",
+            "pm.expect(quotation.serviceRequestId).to.exist;"
+          ]
+        }
+      }]
+    },
+    {
+      "name": "12. Manager approves quotation",
+      "request": {
+        "method": "PATCH",
+        "header": [{ "key": "Authorization", "value": "Bearer {{managerToken}}" }],
+        "url": "{{baseUrl}}/quotations/{{quotationId}}/approve"
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('Manager approval succeeds', () => pm.response.to.have.status(200));",
+            "pm.expect(pm.response.json().quotation.managerApproval).to.eql('approved');"
+          ]
+        }
+      }]
+    },
+    {
+      "name": "13. Manager creates invoice from approved quotation",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{managerToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"customerId\": \"{{customerId}}\",\n  \"quotationId\": \"{{quotationId}}\",\n  \"items\": [{ \"description\": \"Network installation\", \"quantity\": 2, \"unitPrice\": 100000 }],\n  \"additionalCharges\": 10000,\n  \"discountRate\": 5,\n  \"taxRate\": 10,\n  \"dueDate\": \"{{invoiceDueDate}}\"\n}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{baseUrl}}/invoices"
+      },
+      "event": [{
+        "listen": "prerequest",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "const date = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);",
+            "date.setHours(23, 59, 59, 0);",
+            "pm.environment.set('invoiceDueDate', date.toISOString());"
+          ]
+        }
+      }, {
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('Invoice draft is created', () => pm.response.to.have.status(201));",
+            "const invoice = pm.response.json().invoice;",
+            "pm.expect(invoice.status).to.eql('draft');",
+            "pm.environment.set('invoiceId', invoice._id);"
+          ]
+        }
+      }]
+    },
+    {
+      "name": "14. Manager issues invoice",
+      "request": {
+        "method": "PATCH",
+        "header": [{ "key": "Authorization", "value": "Bearer {{managerToken}}" }],
+        "url": "{{baseUrl}}/invoices/{{invoiceId}}/issue"
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('Invoice is issued', () => pm.response.to.have.status(200));",
+            "pm.expect(pm.response.json().invoice.status).to.eql('issued');"
+          ]
+        }
+      }]
+    },
+    {
+      "name": "15. Customer submits bank transfer",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Authorization", "value": "Bearer {{customerToken}}" }],
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            { "key": "invoiceId", "value": "{{invoiceId}}", "type": "text" },
+            { "key": "amount", "value": "50000", "type": "text" },
+            { "key": "paymentMethod", "value": "bank_transfer", "type": "text" },
+            { "key": "transactionReference", "value": "POSTMAN-TRANSFER-001", "type": "text" },
+            { "key": "paymentDate", "value": "{{paymentDate}}", "type": "text" },
+            { "key": "notes", "value": "Postman workflow test payment", "type": "text" },
+            { "key": "receipt", "type": "file", "src": "test-data/payment-receipt.pdf" }
+          ]
+        },
+        "url": "{{baseUrl}}/payments",
+        "description": "This request uses the included test-data/payment-receipt.pdf file. Keep the form-data type set to File."
+      },
+      "event": [{
+        "listen": "prerequest",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.environment.set('paymentDate', new Date().toISOString());"
+          ]
+        }
+      }, {
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('Payment is submitted pending verification', () => pm.response.to.have.status(201));",
+            "const payment = pm.response.json().payment;",
+            "pm.expect(payment.status).to.eql('pending');",
+            "pm.environment.set('paymentId', payment._id);"
+          ]
+        }
+      }]
+    },
+    {
+      "name": "16. Staff verifies payment",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{staffToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{ \"notes\": \"Receipt checked against bank transfer.\" }",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{baseUrl}}/payments/{{paymentId}}/verify"
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('Payment verification succeeds', () => pm.response.to.have.status(200));",
+            "pm.expect(pm.response.json().payment.status).to.eql('verified');",
+            "pm.expect(Number(pm.response.json().invoice.paidAmount)).to.eql(50000);"
+          ]
+        }
+      }]
+    },
+    {
+      "name": "17. Customer sees updated invoice and payment history",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{customerToken}}" }],
+        "url": "{{baseUrl}}/invoices/{{invoiceId}}"
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('Customer sees partial payment balance', () => pm.response.to.have.status(200));",
+            "const invoice = pm.response.json().invoice;",
+            "pm.expect(invoice.status).to.eql('partially_paid');",
+            "pm.expect(Number(invoice.paidAmount)).to.eql(50000);",
+            "pm.expect(Number(invoice.balance)).to.be.above(0);"
+          ]
+        }
+      }]
+    },
+    {
+      "name": "18. Customer downloads payment receipt PDF",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{customerToken}}" }],
+        "url": "{{baseUrl}}/payments/{{paymentId}}/receipt.pdf"
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('Payment receipt is a PDF', () => {",
+            "  pm.response.to.have.status(200);",
+            "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/pdf');",
+            "});"
+          ]
+        }
+      }]
+    }
+  ]
+}

@@ -1,6 +1,7 @@
 
 import { useEffect, useState } from 'react'
 import API from '../services/api'
+import { isValidMoney, isValidQuantity, isValidRate } from '../utils/financialValidation'
 
 const emptyItem = {
   description: '',
@@ -11,11 +12,16 @@ const emptyItem = {
 const emptyForm = {
   customerId: '',
   items: [{ ...emptyItem }],
+  additionalCharges: 0,
   discountRate: 0,
-  taxRate: 0
+  taxRate: 0,
+  validUntil: '',
+  deliveryTime: '',
+  paymentTerms: ''
 }
 
 function Quotations() {
+  const currentUser = JSON.parse(localStorage.getItem('user') || '{}')
   const [quotations, setQuotations] = useState([])
   const [customers, setCustomers] = useState([])
   const [form, setForm] = useState(emptyForm)
@@ -23,6 +29,7 @@ function Quotations() {
   const [loading, setLoading] = useState(true)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
+  const [expandedQuotationId, setExpandedQuotationId] = useState(null)
 
   const formatCurrency = (amount) => {
     const value = Number(amount?.$numberDecimal ?? amount ?? 0)
@@ -34,8 +41,6 @@ function Quotations() {
 
   const fetchData = async () => {
     try {
-      setLoading(true)
-
       const [quotationResponse, customerResponse] = await Promise.all([
         API.get('/quotations'),
         API.get('/customers')
@@ -54,7 +59,28 @@ function Quotations() {
   }
 
   useEffect(() => {
-    fetchData()
+    let active = true
+    const loadQuotations = async () => {
+      try {
+        const [quotationResponse, customerResponse] = await Promise.all([
+          API.get('/quotations'),
+          API.get('/customers')
+        ])
+        if (!active) return
+        setQuotations(quotationResponse.data.quotations || [])
+        setCustomers(customerResponse.data.customers || [])
+      } catch (err) {
+        if (active) setError(err.response?.data?.message || 'Failed to load quotation data')
+      } finally {
+        if (active) setLoading(false)
+      }
+    }
+    loadQuotations()
+    const refreshTimer = window.setInterval(loadQuotations, 15000)
+    return () => {
+      active = false
+      window.clearInterval(refreshTimer)
+    }
   }, [])
 
   const handleChange = (e) => {
@@ -110,6 +136,31 @@ function Quotations() {
     setMessage('')
     setError('')
 
+    const additionalCharges = form.additionalCharges === '' ? 0 : form.additionalCharges
+    const discountRate = form.discountRate === '' ? 0 : form.discountRate
+    const taxRate = form.taxRate === '' ? 0 : form.taxRate
+    if (
+      form.items.length === 0 ||
+      form.items.length > 50 ||
+      form.items.some(item =>
+        !item.description.trim() ||
+        item.description.trim().length > 500 ||
+        !isValidQuantity(item.quantity) ||
+        !isValidMoney(item.unitPrice)
+      ) ||
+      !isValidMoney(additionalCharges) ||
+      !isValidRate(discountRate) ||
+      !isValidRate(taxRate) ||
+      !form.deliveryTime.trim() ||
+      form.deliveryTime.trim().length > 500 ||
+      !form.paymentTerms.trim() ||
+      form.paymentTerms.trim().length > 1000 ||
+      !Number.isSafeInteger(Math.round(preview.total * 100))
+    ) {
+      setError('Check each quotation item, amount and rate. Quantities must be whole numbers, money must use up to two decimals, and discounts and taxes must be between 0% and 100%.')
+      return
+    }
+
     try {
       const payload = {
         customerId: form.customerId,
@@ -118,8 +169,12 @@ function Quotations() {
           quantity: Number(item.quantity),
           unitPrice: Number(item.unitPrice)
         })),
-        discountRate: Number(form.discountRate),
-        taxRate: Number(form.taxRate)
+        additionalCharges: Number(additionalCharges),
+        discountRate: Number(discountRate),
+        taxRate: Number(taxRate),
+        validUntil: form.validUntil || undefined,
+        deliveryTime: form.deliveryTime,
+        paymentTerms: form.paymentTerms
       }
 
       if (editingId) {
@@ -137,36 +192,6 @@ function Quotations() {
         err.response?.data?.message || 'Failed to save quotation'
       )
     }
-  }
-
-  const handleEdit = (quotation) => {
-    if (
-      quotation.status !== 'draft' ||
-      quotation.managerApproval !== 'pending'
-    ) {
-      setError('Only draft quotations can be edited')
-      return
-    }
-
-    setForm({
-      customerId: quotation.customerId?._id || quotation.customerId || '',
-      items: quotation.items.map((item) => ({
-        description: item.description,
-        quantity: item.quantity,
-        unitPrice: Number(item.unitPrice?.$numberDecimal ?? item.unitPrice)
-      })),
-      discountRate: Number(
-        quotation.discountRate?.$numberDecimal ?? quotation.discountRate ?? 0
-      ),
-      taxRate: Number(
-        quotation.taxRate?.$numberDecimal ?? quotation.taxRate ?? 0
-      )
-    })
-
-    setEditingId(quotation._id)
-    setMessage('')
-    setError('')
-    window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
   const handleDelete = async (id, status) => {
@@ -193,6 +218,28 @@ function Quotations() {
     }
   }
 
+  const handleAction = async (id, action) => {
+    try {
+      setError('')
+      setMessage('')
+      const reason = action === 'reject-approval'
+        ? window.prompt('Enter the rejection reason:')?.trim()
+        : ''
+      if (action === 'reject-approval' && !reason) {
+        setError('A rejection reason is required')
+        return
+      }
+      await API.patch(
+        `/quotations/${id}/${action}`,
+        reason ? { reason } : {}
+      )
+      setMessage(`Quotation ${action === 'send' ? 'sent' : 'updated'} successfully`)
+      await fetchData()
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to update quotation')
+    }
+  }
+
   const calculatePreview = () => {
     const subtotal = form.items.reduce((total, item) => {
       return total + (
@@ -200,8 +247,9 @@ function Quotations() {
       )
     }, 0)
 
-    const discount = subtotal * Number(form.discountRate || 0) / 100
-    const taxable = subtotal - discount
+    const beforeDiscount = subtotal + Number(form.additionalCharges || 0)
+    const discount = beforeDiscount * Number(form.discountRate || 0) / 100
+    const taxable = beforeDiscount - discount
     const tax = taxable * Number(form.taxRate || 0) / 100
 
     return {
@@ -213,6 +261,12 @@ function Quotations() {
   }
 
   const preview = calculatePreview()
+  const quotationMetrics = [
+    { label: 'Total quotations', value: quotations.length },
+    { label: 'Awaiting customer', value: quotations.filter(item => item.status === 'sent').length },
+    { label: 'Awaiting manager review', value: quotations.filter(item => item.status === 'accepted' && item.managerApproval === 'pending').length },
+    { label: 'Approved', value: quotations.filter(item => item.managerApproval === 'approved').length }
+  ]
 
   return (
     <div className="min-h-screen bg-slate-50 px-4 py-8 md:px-8">
@@ -227,6 +281,15 @@ function Quotations() {
           </p>
         </div>
 
+        <section className="dashboard-metrics page-metrics" aria-label="Quotation summary">
+          {quotationMetrics.map(metric => (
+            <article key={metric.label} className="metric-card page-metric">
+              <span className="page-metric-label">{metric.label}</span>
+              <strong className="page-metric-value">{metric.value}</strong>
+            </article>
+          ))}
+        </section>
+
         {message && (
           <div className="mb-5 rounded-lg bg-green-100 p-4 text-green-700">
             {message}
@@ -239,6 +302,7 @@ function Quotations() {
           </div>
         )}
 
+        {currentUser.role === 'admin' && (
         <div className="mb-8 rounded-xl bg-white p-6 shadow-sm">
           <h2 className="mb-6 text-xl font-bold text-slate-800">
             {editingId ? 'Edit Quotation' : 'Create New Quotation'}
@@ -304,6 +368,7 @@ function Quotations() {
                       handleItemChange(index, 'description', e.target.value)
                     }
                     placeholder="Service description"
+                    maxLength={500}
                     required
                     className="w-full rounded-lg border border-slate-300 px-3 py-3"
                   />
@@ -317,6 +382,7 @@ function Quotations() {
                     type="number"
                     min="1"
                     step="1"
+                    max={Number.MAX_SAFE_INTEGER}
                     value={item.quantity}
                     onChange={(e) =>
                       handleItemChange(index, 'quantity', e.target.value)
@@ -334,6 +400,7 @@ function Quotations() {
                     type="number"
                     min="0"
                     step="0.01"
+                    max="90071992547409.91"
                     value={item.unitPrice}
                     onChange={(e) =>
                       handleItemChange(index, 'unitPrice', e.target.value)
@@ -357,7 +424,36 @@ function Quotations() {
               </div>
             ))}
 
-            <div className="mb-6 grid grid-cols-1 gap-4 md:grid-cols-2">
+            <div className="mb-6 grid grid-cols-1 gap-4 md:grid-cols-3">
+              <div>
+                <label className="mb-2 block text-sm font-medium text-slate-700">
+                  Additional Charges (LKR)
+                </label>
+                <input
+                  type="number"
+                  name="additionalCharges"
+                  min="0"
+                  step="0.01"
+                  max="90071992547409.91"
+                  value={form.additionalCharges}
+                  onChange={handleChange}
+                  className="w-full rounded-lg border border-slate-300 px-4 py-3"
+                />
+              </div>
+              <div className="mb-6 grid gap-4 md:grid-cols-3">
+                <label className="text-sm font-medium text-slate-700">
+                  Quotation valid until
+                  <input type="date" name="validUntil" min={new Date().toISOString().slice(0, 10)} value={form.validUntil} onChange={handleChange} className="mt-2 w-full rounded-lg border border-slate-300 px-4 py-3" />
+                </label>
+                <label className="text-sm font-medium text-slate-700">
+                  Delivery time
+                  <input name="deliveryTime" value={form.deliveryTime} onChange={handleChange} maxLength="500" required className="mt-2 w-full rounded-lg border border-slate-300 px-4 py-3" placeholder="e.g. 10 business days" />
+                </label>
+                <label className="text-sm font-medium text-slate-700">
+                  Payment terms
+                  <textarea name="paymentTerms" value={form.paymentTerms} onChange={handleChange} maxLength="1000" required className="mt-2 w-full rounded-lg border border-slate-300 px-4 py-3" placeholder="e.g. 50% deposit, balance due on delivery" />
+                </label>
+              </div>
               <div>
                 <label className="mb-2 block text-sm font-medium text-slate-700">
                   Discount Rate (%)
@@ -403,6 +499,11 @@ function Quotations() {
                 </div>
 
                 <div className="flex justify-between">
+                  <span>Additional Charges</span>
+                  <span>{formatCurrency(form.additionalCharges)}</span>
+                </div>
+
+                <div className="flex justify-between">
                   <span>Discount</span>
                   <span>{formatCurrency(preview.discount)}</span>
                 </div>
@@ -440,6 +541,7 @@ function Quotations() {
             </div>
           </form>
         </div>
+        )}
 
         <div className="overflow-hidden rounded-xl bg-white shadow-sm">
           <div className="flex items-center justify-between border-b p-6">
@@ -504,26 +606,118 @@ function Quotations() {
                         <div className="flex gap-2">
                           <button
                             type="button"
-                            onClick={() => handleEdit(quotation)}
-                            disabled={
-                              quotation.status !== 'draft' ||
-                              quotation.managerApproval !== 'pending'
-                            }
-                            className="rounded bg-yellow-100 px-3 py-2 text-yellow-700 hover:bg-yellow-200 disabled:cursor-not-allowed disabled:opacity-40"
+                            onClick={() => setExpandedQuotationId(
+                              expandedQuotationId === quotation._id ? null : quotation._id
+                            )}
+                            className="rounded bg-slate-100 px-3 py-2 text-slate-700"
                           >
-                            Edit
+                            {expandedQuotationId === quotation._id ? 'Hide details' : 'Details'}
                           </button>
 
-                          <button
-                            type="button"
-                            onClick={() =>
-                              handleDelete(quotation._id, quotation.status)
-                            }
-                            disabled={quotation.status !== 'draft'}
-                            className="rounded bg-red-100 px-3 py-2 text-red-700 hover:bg-red-200 disabled:cursor-not-allowed disabled:opacity-40"
-                          >
-                            Delete
-                          </button>
+                          {currentUser.role === 'staff' && quotation.status === 'draft' && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => handleDelete(quotation._id, quotation.status)}
+                                className="rounded bg-red-100 px-3 py-2 text-red-700 hover:bg-red-200"
+                              >
+                                Delete
+                              </button>
+                            </>
+                          )}
+
+                          {currentUser.role === 'staff' && quotation.status === 'draft' && (
+                            <button
+                              type="button"
+                              onClick={() => handleAction(quotation._id, 'send')}
+                              className="rounded bg-blue-100 px-3 py-2 text-blue-700 hover:bg-blue-200"
+                            >
+                              Send
+                            </button>
+                          )}
+
+                          {currentUser.role === 'manager' &&
+                            quotation.status === 'accepted' &&
+                            quotation.managerApproval === 'pending' && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => handleAction(quotation._id, 'approve')}
+                                  className="rounded bg-green-100 px-3 py-2 text-green-700 hover:bg-green-200"
+                                >
+                                  Approve
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleAction(quotation._id, 'reject-approval')}
+                                  className="rounded bg-red-100 px-3 py-2 text-red-700 hover:bg-red-200"
+                                >
+                                  Reject
+                                </button>
+                              </>
+                            )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                  {quotations.map((quotation) => expandedQuotationId === quotation._id && (
+                    <tr key={`${quotation._id}-details`} className="border-t bg-slate-50">
+                      <td colSpan="6" className="p-5">
+                        <div className="grid gap-5 lg:grid-cols-2">
+                          <div>
+                            <h3 className="font-semibold text-slate-800">Customer and service request</h3>
+                            <p className="mt-2">{quotation.customerId?.name || 'Unknown'} · {quotation.customerId?.email || 'No email'}</p>
+                            {quotation.serviceRequestId ? (
+                              <>
+                                <p className="mt-2"><strong>Request:</strong> {quotation.serviceRequestId.requestNumber} · {quotation.serviceRequestId.serviceName} · Qty {quotation.serviceRequestId.quantity}</p>
+                                <p className="mt-1 whitespace-pre-wrap">{quotation.serviceRequestId.description}</p>
+                                <p className="mt-2 whitespace-pre-wrap text-slate-600"><strong>Requirements:</strong> {quotation.serviceRequestId.detailedRequirements || 'None'}</p>
+                                <p className="mt-1 text-slate-600"><strong>Required date:</strong> {quotation.serviceRequestId.requiredDate ? new Date(quotation.serviceRequestId.requiredDate).toLocaleDateString() : 'Not specified'}</p>
+                              </>
+                            ) : <p className="mt-2 text-slate-500">No linked service request.</p>}
+                            {quotation.status === 'rejected' && (
+                              <p className="mt-3 rounded bg-red-100 p-3 text-red-800">
+                                <strong>Customer rejection reason:</strong> {quotation.rejectionReason || 'No reason provided'}
+                              </p>
+                            )}
+                            {quotation.managerApproval === 'rejected' && (
+                              <p className="mt-3 rounded bg-amber-100 p-3 text-amber-800">
+                                <strong>Manager rejection reason:</strong> {quotation.managerRejectionReason || 'No reason provided'}
+                              </p>
+                            )}
+                          </div>
+                          <div>
+                            <h3 className="font-semibold text-slate-800">Quotation breakdown</h3>
+                            <ul className="mt-2 space-y-1">
+                              {quotation.items.map((item, index) => (
+                                <li key={`${quotation._id}-item-${index}`}>
+                                  {item.description} · Qty {item.quantity} · {formatCurrency(item.unitPrice)} each · {formatCurrency(item.amount)}
+                                </li>
+                              ))}
+                            </ul>
+                            <p className="mt-3">Subtotal: {formatCurrency(quotation.subtotal)}</p>
+                            <p>Additional charges: {formatCurrency(quotation.additionalCharges)}</p>
+                            <p>Discount: {formatCurrency(quotation.discountAmount)} ({quotation.discountRate?.$numberDecimal ?? quotation.discountRate}%)</p>
+                            <p>Tax: {formatCurrency(quotation.taxAmount)} ({quotation.taxRate?.$numberDecimal ?? quotation.taxRate}%)</p>
+                            <p className="mt-1 font-bold">Total: {formatCurrency(quotation.total)}</p>
+                            {quotation.validUntil && <p className="mt-2">Valid until: {new Date(quotation.validUntil).toLocaleDateString()}</p>}
+                            {quotation.deliveryTime && <p className="mt-1">Delivery time: {quotation.deliveryTime}</p>}
+                            {quotation.paymentTerms && <p className="mt-1 whitespace-pre-wrap">Payment terms: {quotation.paymentTerms}</p>}
+                            <p className="mt-1">Status: {quotation.status} · Manager approval: {quotation.managerApproval}</p>
+                            <div className="mt-3">
+                              <strong>Approval history:</strong>
+                              {quotation.approvalHistory?.length ? (
+                                <ul className="mt-1 space-y-1">
+                                  {quotation.approvalHistory.map((entry, index) => (
+                                    <li key={`${quotation._id}-history-${index}`}>
+                                      {entry.action.replace(/_/g, ' ')} by {entry.by?.name || 'user'} · {new Date(entry.at).toLocaleString()}
+                                      {entry.reason ? ` · Reason: ${entry.reason}` : ''}
+                                    </li>
+                                  ))}
+                                </ul>
+                              ) : <p className="mt-1">No decisions yet</p>}
+                            </div>
+                          </div>
                         </div>
                       </td>
                     </tr>

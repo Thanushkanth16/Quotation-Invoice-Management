@@ -14,6 +14,14 @@ const {
 } = require('../controllers/invoiceController')
 
 const { protect, authorize } = require('../middleware/authMiddleware')
+const { getInvoicePdf } = require('../controllers/pdfController')
+
+router.get(
+  '/:id/pdf',
+  protect,
+  authorize('admin', 'manager', 'staff', 'customer'),
+  getInvoicePdf
+)
 
 // Get all invoices
 router.get(
@@ -27,7 +35,7 @@ router.get(
 router.post(
   '/',
   protect,
-  authorize('admin', 'manager', 'staff'),
+  authorize('manager'),
   createInvoice
 )
 
@@ -35,7 +43,7 @@ router.post(
 router.patch(
   '/:id/issue',
   protect,
-  authorize('admin', 'manager'),
+  authorize('manager'),
   issueInvoice
 )
 
@@ -51,7 +59,7 @@ router.patch(
 router.get(
   '/:id',
   protect,
-  authorize('admin', 'manager', 'staff'),
+  authorize('admin', 'manager', 'staff', 'customer'),
   getInvoiceById
 )
 
@@ -59,7 +67,7 @@ router.get(
 router.put(
   '/:id',
   protect,
-  authorize('admin', 'manager'),
+  authorize('manager'),
   updateInvoice
 )
 

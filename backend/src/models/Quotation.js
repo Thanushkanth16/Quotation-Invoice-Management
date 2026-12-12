@@ -6,12 +6,14 @@ const quotationItemSchema = new mongoose.Schema(
     description: {
       type: String,
       required: true,
-      trim: true
+      trim: true,
+      maxlength: 500
     },
     quantity: {
       type: Number,
       required: true,
-      min: 1
+      min: 1,
+      validate: { validator: Number.isSafeInteger, message: 'Quantity must be a positive whole number' }
     },
     unitPrice: {
       type: mongoose.Schema.Types.Decimal128,
@@ -41,6 +43,11 @@ const quotationSchema = new mongoose.Schema(
       ref: 'Customer',
       required: true
     },
+    serviceRequestId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'ServiceRequest',
+      default: null
+    },
 
     createdBy: {
       type: mongoose.Schema.Types.ObjectId,
@@ -52,8 +59,8 @@ const quotationSchema = new mongoose.Schema(
       type: [quotationItemSchema],
       required: true,
       validate: {
-        validator: items => items.length > 0,
-        message: 'At least one quotation item is required'
+        validator: items => items.length > 0 && items.length <= 50,
+        message: 'A quotation must contain between 1 and 50 items'
       }
     },
 
@@ -71,6 +78,11 @@ const quotationSchema = new mongoose.Schema(
     },
 
     discountAmount: {
+      type: mongoose.Schema.Types.Decimal128,
+      default: 0,
+      min: 0
+    },
+    additionalCharges: {
       type: mongoose.Schema.Types.Decimal128,
       default: 0,
       min: 0
@@ -111,6 +123,20 @@ const quotationSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
       default: null
+    },
+    rejectionReason: { type: String, trim: true, default: '' },
+    managerRejectionReason: { type: String, trim: true, default: '' },
+    validUntil: { type: Date, default: null },
+    deliveryTime: { type: String, trim: true, default: '', maxlength: 500 },
+    paymentTerms: { type: String, trim: true, default: '', maxlength: 1000 },
+    approvalHistory: {
+      type: [{
+        action: { type: String, enum: ['accepted', 'rejected', 'approved', 'approval_rejected'], required: true },
+        by: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+        reason: { type: String, default: '' },
+        at: { type: Date, default: Date.now }
+      }],
+      default: []
     }
   },
   {

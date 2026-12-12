@@ -5,19 +5,24 @@ const userSchema = new mongoose.Schema(
     name: {
       type: String,
       required: true,
-      trim: true
+      trim: true,
+      minlength: 2,
+      maxlength: 100
     },
     email: {
       type: String,
       required: true,
       unique: true,
       lowercase: true,
-      trim: true
+      trim: true,
+      maxlength: 254,
+      match: /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
     },
     password: {
       type: String,
       required: true,
-      minlength: 6
+      minlength: 6,
+      maxlength: 72
     },
     role: {
       type: String,

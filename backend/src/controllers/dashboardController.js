@@ -3,9 +3,11 @@ const Customer = require('../models/Customer')
 const Quotation = require('../models/Quotation')
 const Invoice = require('../models/Invoice')
 const Payment = require('../models/Payment')
+const refreshOverdueInvoices = require('../utils/refreshOverdueInvoices')
 
 const getDashboardStats = async (req, res) => {
   try {
+    await refreshOverdueInvoices()
     const [
       totalCustomers,
       totalQuotations,
@@ -19,9 +21,10 @@ const getDashboardStats = async (req, res) => {
       Customer.countDocuments(),
       Quotation.countDocuments(),
       Invoice.countDocuments(),
-      Payment.countDocuments({ status: 'completed' }),
+      Payment.countDocuments({ status: { $in: ['verified', 'completed'] } }),
 
       Invoice.aggregate([
+        { $match: { status: { $in: ['issued', 'partially_paid', 'paid', 'overdue'] } } },
         {
           $group: {
             _id: null,
@@ -33,7 +36,7 @@ const getDashboardStats = async (req, res) => {
       ]),
 
       Payment.aggregate([
-        { $match: { status: 'completed' } },
+        { $match: { status: { $in: ['verified', 'completed'] } } },
         {
           $group: {
             _id: null,
