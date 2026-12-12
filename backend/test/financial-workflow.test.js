@@ -16,7 +16,8 @@ const quotationPdfController = require('../src/controllers/pdfController')
 const {
   createPayHereHash,
   verifyPayHereSignature,
-  getAvailablePaymentCents
+  getAvailablePaymentCents,
+  isAllowedCustomerPaymentAmount
 } = require('../src/controllers/paymentController')
 
 test('quotation totals include quantity, additional charges, discount and tax', () => {
@@ -128,6 +129,15 @@ test('customers may pay half or the full invoice before service completion', () 
     ...invoice,
     reservedAmount: '50.00'
   }, false, true), 5000)
+})
+
+test('customers must pay the full available balance after service completion', () => {
+  const remainingBalanceCents = 4250
+
+  assert.equal(isAllowedCustomerPaymentAmount('customer', true, remainingBalanceCents, remainingBalanceCents), true)
+  assert.equal(isAllowedCustomerPaymentAmount('customer', true, 2000, remainingBalanceCents), false)
+  assert.equal(isAllowedCustomerPaymentAmount('customer', false, 2000, remainingBalanceCents), true)
+  assert.equal(isAllowedCustomerPaymentAmount('staff', true, 2000, remainingBalanceCents), true)
 })
 
 test('invoice issue review requires invoice details to match the approved quotation', () => {

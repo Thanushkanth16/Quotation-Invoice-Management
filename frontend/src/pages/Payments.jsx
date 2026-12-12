@@ -177,14 +177,26 @@ function Payments() {
 
   const handleChange = (e) => {
     const { name, value } = e.target
+    if (name === 'invoiceId') {
+      const invoice = invoices.find(item => item._id === value)
+      const completedAmount = invoice && isServiceCompleted(invoice)
+        ? getAvailablePaymentAmount(invoice).toFixed(2)
+        : ''
+      setForm(previous => ({
+        ...previous,
+        invoiceId: value,
+        amount: completedAmount,
+        fullUpfrontPayment: false
+      }))
+      setError('')
+      setSuccess('')
+      return
+    }
+
     setForm((previous) => ({
       ...previous,
       [name]: value,
-      ...(name === 'invoiceId'
-        ? { amount: '', fullUpfrontPayment: false }
-        : name === 'amount'
-          ? { fullUpfrontPayment: false }
-          : {})
+      ...(name === 'amount' ? { fullUpfrontPayment: false } : {})
     }))
     setError('')
     setSuccess('')
@@ -273,6 +285,12 @@ function Payments() {
       setError(form.fullUpfrontPayment || isServiceCompleted(selectedInvoice)
         ? 'Payment amount cannot exceed the available invoice balance'
         : 'Before the service is completed, payments are limited to the remaining amount of the first 50%')
+      return
+    }
+    if (currentUser.role === 'customer' &&
+        isServiceCompleted(selectedInvoice) &&
+        Math.round(amount * 100) !== Math.round(balance * 100)) {
+      setError('After the service is completed, please pay the full available remaining balance.')
       return
     }
     if (currentUser.role === 'customer' && form.paymentMethod === 'card') {
@@ -502,7 +520,11 @@ function Payments() {
                     Pending payments do not reduce the balance until staff verifies them.
                   </p>
                 )}
-                {!isServiceCompleted(selectedInvoice) && (
+                {isServiceCompleted(selectedInvoice) ? (
+                  <p className="mt-2 text-sm text-blue-700">
+                    The service is complete. Pay the full available remaining balance to settle this invoice.
+                  </p>
+                ) : (
                   <p className="mt-2 text-sm text-amber-700">
                     Choose to pay 50% now or the full invoice total upfront. Any remaining balance after a 50% payment is payable when the service request is completed.
                   </p>
@@ -518,18 +540,24 @@ function Payments() {
                 </label>
                 {selectedInvoice && (
                   <div className="mb-3 flex flex-wrap gap-2">
-                    {[
+                    {(isServiceCompleted(selectedInvoice)
+                      ? [{
+                        label: 'Pay full remaining balance',
+                        amount: getAvailablePaymentAmount(selectedInvoice),
+                        fullUpfrontPayment: false
+                      }]
+                      : [
                       {
-                        label: isServiceCompleted(selectedInvoice) ? '50% of remaining balance' : 'Pay 50% upfront',
+                        label: 'Pay 50% upfront',
                         amount: getHalfPaymentAmount(selectedInvoice),
                         fullUpfrontPayment: false
                       },
                       {
-                        label: isServiceCompleted(selectedInvoice) ? 'Full remaining balance' : 'Pay 100% upfront',
+                        label: 'Pay 100% upfront',
                         amount: getAvailableBalance(selectedInvoice),
-                        fullUpfrontPayment: !isServiceCompleted(selectedInvoice)
+                        fullUpfrontPayment: true
                       }
-                    ].map(choice => (
+                    ]).map(choice => (
                       <button
                         key={choice.label}
                         type="button"
@@ -547,6 +575,8 @@ function Payments() {
                   name="amount"
                   value={form.amount}
                   onChange={handleChange}
+                  readOnly={currentUser.role === 'customer' &&
+                    selectedInvoice && isServiceCompleted(selectedInvoice)}
                   min="0.01"
                   step="0.01"
                   max={selectedInvoice

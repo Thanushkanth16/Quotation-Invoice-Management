@@ -90,6 +90,9 @@ const getAvailablePaymentCents = (invoice, serviceCompleted, fullUpfrontPayment 
   return Math.min(availableBalanceCents, initialPaymentRemaining)
 }
 
+const isAllowedCustomerPaymentAmount = (role, serviceCompleted, amountCents, availablePaymentCents) =>
+  role !== 'customer' || !serviceCompleted || amountCents === availablePaymentCents
+
 const md5 = value => crypto.createHash('md5').update(value).digest('hex').toUpperCase()
 
 const createPayHereHash = ({ merchantId, orderId, amount, currency, merchantSecret }) => {
@@ -292,6 +295,12 @@ const createPayHereCheckout = async (req, res) => {
         message: serviceCompleted || fullUpfrontPayment
           ? 'Payment amount exceeds the available invoice balance'
           : 'Before the service request is completed, customer payments are limited to 50% of the invoice total'
+      })
+    }
+    if (!isAllowedCustomerPaymentAmount(req.user.role, serviceCompleted, amountCents, availablePaymentCents)) {
+      return res.status(400).json({
+        success: false,
+        message: 'After the service request is completed, payment must cover the full available remaining balance'
       })
     }
     if (!serviceCompleted && fullUpfrontPayment && amountCents !== availablePaymentCents) {
@@ -692,6 +701,12 @@ const createPayment = async (req, res) => {
           : 'Before the service request is completed, customer payments are limited to 50% of the invoice total'
       })
     }
+    if (!isAllowedCustomerPaymentAmount(req.user.role, serviceCompleted, paymentCents, availablePaymentCents)) {
+      return res.status(400).json({
+        success: false,
+        message: 'After the service request is completed, payment must cover the full available remaining balance'
+      })
+    }
     if (!serviceCompleted && fullUpfrontPayment && paymentCents !== availablePaymentCents) {
       return res.status(400).json({
         success: false,
@@ -1080,5 +1095,6 @@ module.exports = {
   getPaymentReceiptPdf,
   createPayHereHash,
   verifyPayHereSignature,
-  getAvailablePaymentCents
+  getAvailablePaymentCents,
+  isAllowedCustomerPaymentAmount
 }
