@@ -291,6 +291,29 @@ npm run migrate:document-numbers -- --apply
 | Day 4 | Business Rules and Edge Case Testing | Completed |
 | Day 5 | Final Fixes, Documentation and Demonstration | In Progress |
 
+
+
+## Application Screenshots
+
+### Login Page
+![Login Page](docs/screenshots/screenshot-01.png)
+
+### Admin Dashboard
+![Admin Dashboard](docs/screenshots/screenshot-02.png)
+
+### Staff Dashboard
+![Staff Dashboard](docs/screenshots/screenshot-03.png)
+
+### Manager Dashboard
+![Manager Dashboard](docs/screenshots/screenshot-04.png)
+
+### Customer Dashboard
+![Customer Dashboard](docs/screenshots/screenshot-05.png)
+
+### Payment Management
+![Payment Management](docs/screenshots/screenshot-06.png)
+
+
 ## Author
 
 **Thanushkanth Jeyaseelan**
