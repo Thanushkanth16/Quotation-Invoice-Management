@@ -314,6 +314,15 @@ npm run migrate:document-numbers -- --apply
 ![Payment Management](docs/screenshots/screenshot-06.png)
 
 
+## Known Limitations
+
+- **PayHere Integration:** The application includes a sample PayHere payment integration. Real merchant credentials have not been configured, so live payment transactions have not been tested.
+- **Email Notifications:** SMTP email notification functionality has not yet been implemented.
+- **Manual Payment Verification:** Payments made through manual payment methods require staff verification before they are confirmed.
+
+
+
+
 ## Author
 
 **Thanushkanth Jeyaseelan**
